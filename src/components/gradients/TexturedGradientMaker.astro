@@ -901,15 +901,21 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     undoBtn.addEventListener('click', undo);
     redoBtn.addEventListener('click', redo);
     root.addEventListener('change', commit);
-    root.addEventListener('keydown', (e) => {
-      // Typing in a number keeps the browser's own undo.
-      if ((e.target as HTMLElement).matches('input[type="number"]')) return;
-      const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
+    // Shortcuts listen on the whole page: clicking a slider doesn't always focus it (Safari never
+    // does), so focus is often on the page itself. Text fields elsewhere on the page keep their own undo.
+    document.addEventListener('keydown', (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
       const key = e.key.toLowerCase();
-      if (key === 'z' && !e.shiftKey) undo();
-      else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
-      else return;
+      const isUndo = key === 'z' && !e.shiftKey;
+      const isRedo = (key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey);
+      if (!isUndo && !isRedo) return;
+      const t = e.target as HTMLElement;
+      const typing = t.isContentEditable || t.matches('textarea, input:not([type="range"], [type="color"], [type="radio"], [type="checkbox"], [type="button"])');
+      if (typing && !root.contains(t)) return;
+      // In one of our number fields, leave the field so the restored value shows in it.
+      if (typing) t.blur();
+      if (isUndo) undo();
+      else redo();
       e.preventDefault();
     });
 
