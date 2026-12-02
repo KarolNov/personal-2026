@@ -519,7 +519,8 @@ function origin(angle: number) {
   return `${r(50 - 50 * Math.sin(a))}% ${r(50 + 50 * Math.cos(a))}%`;
 }
 
-function gradient(s: State, space: string | null): string {
+/** The gradient itself, interpolated in `space` (null for the browser default). */
+export function gradient(s: State, space: string | null): string {
   const inSpace = space ? ` in ${space}` : '';
   const stops = stopList(s);
   switch (s.kind) {

@@ -2,6 +2,7 @@
 // Textured gradient maker: a gradient with a repeating texture on top, and the CSS to get it.
 // Every effect is a tile (a repeating CSS gradient or a small SVG), so it holds up at any size.
 // The pure CSS generation lives in ./textured-gradient.ts; this file is the UI around it.
+import Dropdown from './Dropdown.astro';
 import { PATTERNS, PRESETS } from './textured-gradient';
 ---
 
@@ -17,35 +18,12 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     </div>
 
     <div class="controls">
-      <div class="dropdown" data-dropdown="preset">
-        <div class="label-row">
-          <span class="dropdown-label" id="tg-preset-label">Presets</span>
-          <span class="history">
-            <button type="button" class="quiet" aria-keyshortcuts="Meta+Z Control+Z" disabled data-undo>undo</button>
-            <button type="button" class="quiet" aria-keyshortcuts="Meta+Shift+Z Control+Y" disabled data-redo>redo</button>
-          </span>
-        </div>
-        <button
-          type="button"
-          class="trigger"
-          aria-haspopup="listbox"
-          aria-expanded="false"
-          aria-labelledby="tg-preset-label tg-preset-name"
-          data-trigger
-        >
-          <span class="icon" data-preset-icon="0"><span></span></span>
-          <span id="tg-preset-name" class="name" data-name>{PRESETS[0].name}</span>
-          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
-        </button>
-        <ul class="menu" role="listbox" aria-labelledby="tg-preset-label" tabindex="-1" hidden data-menu>
-          {PRESETS.map((p, i) => (
-            <li role="option" id={`tg-preset-${i}`} data-value={i} aria-selected="false">
-              <span class="icon" data-preset-icon={i}><span></span></span>
-              {p.name}
-            </li>
-          ))}
-        </ul>
-      </div>
+      <Dropdown name="preset" label="Presets" options={PRESETS.map((p, i) => ({ value: String(i), label: p.name }))}>
+        <span class="history" slot="actions">
+          <button type="button" class="quiet" aria-keyshortcuts="Meta+Z Control+Z" disabled data-undo>undo</button>
+          <button type="button" class="quiet" aria-keyshortcuts="Meta+Shift+Z Control+Y" disabled data-redo>redo</button>
+        </span>
+      </Dropdown>
 
       <fieldset>
         <legend>
@@ -55,54 +33,35 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         <div class="stops" data-stops></div>
       </fieldset>
 
-      <fieldset class="row">
-        <label class="field">
-          <span>Shape</span>
-          <select data-kind>
-            <option value="linear">Linear</option>
-            <option value="radial">Radial</option>
-            <option value="conic">Conic</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Transition</span>
-          <select data-transition>
-            <option value="oklab">Smooth (OKLab)</option>
-            <option value="oklch">Vivid (OKLCH)</option>
-            <option value="srgb">Classic (sRGB)</option>
-            <option value="stepped">Stepped bands</option>
-          </select>
-        </label>
-      </fieldset>
+      <div class="row">
+        <Dropdown
+          name="kind"
+          label="Shape"
+          options={[
+            { value: 'linear', label: 'Linear' },
+            { value: 'radial', label: 'Radial' },
+            { value: 'conic', label: 'Conic' },
+          ]}
+        />
+        <Dropdown
+          name="transition"
+          label="Transition"
+          align="end"
+          options={[
+            { value: 'oklab', label: 'Smooth (OKLab)' },
+            { value: 'oklch', label: 'Vivid (OKLCH)' },
+            { value: 'srgb', label: 'Classic (sRGB)' },
+            { value: 'stepped', label: 'Stepped bands' },
+          ]}
+        />
+      </div>
 
       <label class="slider">
         <span>Angle <span class="num"><input type="number" inputmode="numeric" min="0" max="360" step="1" aria-label="Angle in degrees" data-num="angle" /><span class="unit">°</span></span></span>
         <input type="range" min="0" max="360" step="1" aria-label="Angle" data-angle />
       </label>
 
-      <div class="dropdown" data-dropdown="effect">
-        <span class="dropdown-label" id="tg-effect-label">Effect</span>
-        <button
-          type="button"
-          class="trigger"
-          aria-haspopup="listbox"
-          aria-expanded="false"
-          aria-labelledby="tg-effect-label tg-effect-name"
-          data-trigger
-        >
-          <span class="icon" data-icon={PATTERNS[0].id}><span></span></span>
-          <span id="tg-effect-name" class="name" data-name>{PATTERNS[0].label}</span>
-          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
-        </button>
-        <ul class="menu" role="listbox" aria-labelledby="tg-effect-label" tabindex="-1" hidden data-menu>
-          {PATTERNS.map((p) => (
-            <li role="option" id={`tg-effect-${p.id}`} data-value={p.id} aria-selected="false">
-              <span class="icon" data-icon={p.id}><span></span></span>
-              {p.label}
-            </li>
-          ))}
-        </ul>
-      </div>
+      <Dropdown name="effect" label="Effect" options={PATTERNS.map((p) => ({ value: p.id, label: p.label }))} />
 
       <label class="slider">
         <span><span data-size-label>Size</span> <span class="num"><input type="number" inputmode="numeric" min="2" max="40" step="1" aria-label="Size in pixels" data-num="size" /><span class="unit">&nbsp;px</span></span></span>
@@ -121,23 +80,26 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         <input type="range" min="0" max="45" step="1" aria-label="Fade at the edges" data-fade />
       </label>
 
-      <fieldset class="row">
-        <label class="field" data-ink-field>
-          <span>Ink</span>
-          <select data-ink>
-            <option value="light">Light</option>
-            <option value="dark">Dark</option>
-          </select>
-        </label>
-        <label class="field">
-          <span>Blend</span>
-          <select data-blend>
-            <option value="overlay">Overlay</option>
-            <option value="soft-light">Soft light</option>
-            <option value="normal">Normal</option>
-          </select>
-        </label>
-      </fieldset>
+      <div class="row">
+        <Dropdown
+          name="ink"
+          label="Ink"
+          options={[
+            { value: 'light', label: 'Light' },
+            { value: 'dark', label: 'Dark' },
+          ]}
+        />
+        <Dropdown
+          name="blend"
+          label="Blend"
+          align="end"
+          options={[
+            { value: 'overlay', label: 'Overlay' },
+            { value: 'soft-light', label: 'Soft light' },
+            { value: 'normal', label: 'Normal' },
+          ]}
+        />
+      </div>
     </div>
   </div>
 
@@ -263,8 +225,6 @@ import { PATTERNS, PRESETS } from './textured-gradient';
   .maker :global(.num:hover input) { border-bottom-color: currentColor; }
   .maker :global(.num input:focus) { outline: none; color: var(--fg); border-bottom-color: var(--accent); }
 
-  .label-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.35rem; }
-  .label-row .dropdown-label { margin-bottom: 0; }
   .history { display: inline-flex; gap: 0.6rem; }
   .quiet:disabled { opacity: 0.4; cursor: default; }
   .quiet:disabled:hover { color: var(--muted); }
@@ -332,94 +292,9 @@ import { PATTERNS, PRESETS } from './textured-gradient';
   }
   .stops :global(.add:hover) { color: var(--accent); border-color: var(--accent); }
 
-  .dropdown { position: relative; }
-  .dropdown-label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
-  .trigger {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    width: 100%;
-    padding: 0.3rem 0.6rem 0.3rem 0.3rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    transition: border-color 150ms, transform 120ms var(--ease-out);
-  }
-  .trigger:hover { border-color: color-mix(in oklab, var(--border), var(--fg) 25%); }
-  .trigger:active { transform: scale(0.99); }
-  .trigger .name { flex: 1; }
-  .trigger .edited { color: var(--muted); font-size: 0.8rem; }
-  .chevron { width: 1rem; height: 1rem; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms var(--ease-out); }
-  .trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
-
-  .icon {
-    position: relative;
-    flex: none;
-    width: 1.9rem;
-    height: 1.9rem;
-    border-radius: 6px;
-    overflow: hidden;
-    isolation: isolate;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
-  }
-  .icon > :global(span) { position: absolute; inset: 0; }
-
-  .menu {
-    position: absolute;
-    z-index: 5;
-    top: calc(100% + 0.35rem);
-    left: 0;
-    right: 0;
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
-    gap: 0.15rem;
-    max-height: min(22rem, 60vh);
-    overflow: auto;
-    margin: 0;
-    padding: 0.3rem;
-    list-style: none;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--surface);
-    box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.3);
-    transform-origin: top center;
-    animation: menu-in 160ms var(--ease-out);
-  }
-  .menu[hidden] { display: none; }
-  .menu:focus { outline: none; }
-  .menu li {
-    display: flex;
-    align-items: center;
-    gap: 0.55rem;
-    padding: 0.3rem;
-    border-radius: 7px;
-    cursor: pointer;
-    white-space: nowrap;
-  }
-  .menu li.active { background: var(--code-bg); }
-  .menu li[aria-selected='true'] { color: var(--accent); font-weight: 600; }
-  @keyframes menu-in {
-    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
-  }
-  @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
-
   .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }
-  .field { display: block; }
-  select {
-    width: 100%;
-    padding: 0.3rem 0.45rem;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--bg);
-    color: var(--fg);
-    font: inherit;
-  }
   .slider { display: block; }
-  .slider[hidden], .field[hidden] { display: none; }
+  .slider[hidden] { display: none; }
   .slider input { width: 100%; margin: 0; accent-color: var(--accent); }
 
   .code { grid-column: 1 / -1; border-top: 1px solid var(--border); background: var(--code-bg); }
@@ -459,7 +334,16 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     transition: color 150ms;
   }
   .toggle:hover { color: var(--fg); }
-  .toggle .chevron { width: 0.85rem; height: 0.85rem; stroke: currentColor; }
+  .toggle .chevron {
+    width: 0.85rem;
+    height: 0.85rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 200ms var(--ease-out);
+  }
   .toggle[aria-expanded='true'] .chevron { transform: rotate(90deg); }
   .bytes { text-transform: none; letter-spacing: 0; opacity: 0.8; }
   .bytes::before { content: '· '; }
@@ -502,7 +386,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
 </style>
 
 <script>
-  import { PATTERNS, PRESETS, buildCss, evenPositions, presetState, texture, type State } from './textured-gradient';
+  import { PATTERNS, PRESETS, buildCss, evenPositions, gradient, presetState, texture, type State } from './textured-gradient';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-maker]')) {
     const $ = <T,>(sel: string) => root.querySelector(sel) as T;
@@ -514,15 +398,11 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     preview.classList.add(previewClass);
 
     const inputs = {
-      kind: $<HTMLSelectElement>('[data-kind]'),
-      transition: $<HTMLSelectElement>('[data-transition]'),
       angle: $<HTMLInputElement>('[data-angle]'),
       size: $<HTMLInputElement>('[data-size]'),
       tilt: $<HTMLInputElement>('[data-tilt]'),
       strength: $<HTMLInputElement>('[data-strength]'),
       fade: $<HTMLInputElement>('[data-fade]'),
-      ink: $<HTMLSelectElement>('[data-ink]'),
-      blend: $<HTMLSelectElement>('[data-blend]'),
     };
     type NumKey = 'angle' | 'size' | 'tilt' | 'strength' | 'fade';
     const nums = [...root.querySelectorAll<HTMLInputElement>('[data-num]')];
@@ -628,26 +508,21 @@ import { PATTERNS, PRESETS } from './textured-gradient';
 
     // Push state into the controls (after a preset or a structural change).
     const syncControls = () => {
-      inputs.kind.value = state.kind;
-      inputs.transition.value = state.transition;
       inputs.angle.value = String(state.angle);
       setSize(state.pattern, state.size);
       inputs.tilt.value = String(state.tilt);
       inputs.strength.value = String(state.strength);
       inputs.fade.value = String(state.fade);
-      inputs.ink.value = state.ink;
-      inputs.blend.value = state.blend;
     };
 
     const render = () => {
       const pattern = PATTERNS.find((p) => p.id === state.pattern)!;
       $<HTMLElement>('[data-tilt-row]').hidden = !pattern.tilts;
       const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
-      effects.trigger.querySelector<HTMLElement>('[data-icon]')!.dataset.icon = pattern.id;
       paintIcons();
       $<HTMLElement>('[data-size-label]').textContent = cap(pattern.sizeLabel);
       $<HTMLElement>('[data-amount-label]').textContent = cap(pattern.amountLabel ?? 'strength');
-      $<HTMLElement>('[data-ink-field]').hidden = pattern.inked === false;
+      $<HTMLElement>('[data-dropdown="ink"]').hidden = pattern.inked === false;
       // The card footer from the original post: the effect and its parameter.
       const [key, param] =
         pattern.spec?.(state) ?? [pattern.sizeLabel, pattern.tilts ? `${state.size} px at ${state.tilt}°` : `${state.size} px`];
@@ -682,10 +557,13 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       const p = PATTERNS.find((x) => x.id === id)!;
       return Math.max(p.range[0], Math.round(p.defaultSize * 0.6));
     };
-    const paintIcon = (icon: HTMLElement, s: State) => {
-      const t = texture(s);
-      icon.style.background = `linear-gradient(180deg in oklab, ${s.stops.map((c, i) => `${c} ${s.positions[i]}%`).join(', ')})`;
+    const paintIcon = (icon: HTMLElement, s: State, withTexture = true) => {
+      const smooth = s.transition === 'oklab' || s.transition === 'oklch';
+      icon.style.background = gradient(s, smooth ? s.transition : null);
       const layer = icon.firstElementChild as HTMLElement;
+      layer.hidden = !withTexture;
+      if (!withTexture) return;
+      const t = texture(s);
       layer.style.backgroundImage = t.image;
       layer.style.backgroundSize = t.size ?? '';
       layer.style.backgroundPosition = t.position ?? '';
@@ -757,49 +635,75 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       return {
         trigger,
         /** Mark the selected option and show it on the button. */
-        sync(label: string) {
+        sync(label?: string) {
           for (const o of options) o.setAttribute('aria-selected', String(o.dataset.value === selected()));
-          trigger.querySelector<HTMLElement>('[data-name]')!.innerHTML = label;
+          const current = options.find((o) => o.dataset.value === selected());
+          trigger.querySelector<HTMLElement>('[data-name]')!.innerHTML = label ?? current?.textContent?.trim() ?? '';
         },
+        /** The button's icon and each option's icon, for painting. */
+        triggerIcon: trigger.querySelector<HTMLElement>('[data-trigger-icon]')!,
+        optionIcons: [...menu.querySelectorAll<HTMLElement>('[data-option-icon]')],
       };
     }
 
-    // Presets: each icon shows that preset as it is, painted once.
+    const dropdown = (name: string, selected: () => string, choose: (value: string) => void) =>
+      listbox($<HTMLElement>(`[data-dropdown="${name}"]`), selected, (v) => {
+        choose(v);
+        commit();
+      });
+
+    // Presets: each option shows that preset as it is, painted once. The button shows what you have now.
     let presetIndex = 0;
-    const presets = listbox($<HTMLElement>('[data-dropdown="preset"]'), () => String(presetIndex), (v) => {
+    const presets = dropdown('preset', () => String(presetIndex), (v) => {
       presetIndex = Number(v);
       state = presetState(presetIndex);
       syncControls();
       update();
-      commit();
     });
-    for (const icon of $<HTMLElement>('[data-dropdown="preset"] [data-menu]').querySelectorAll<HTMLElement>('[data-preset-icon]')) {
-      const s = presetState(Number(icon.dataset.presetIcon));
+    for (const icon of presets.optionIcons) {
+      const s = presetState(Number(icon.dataset.optionIcon));
       paintIcon(icon, { ...s, size: iconSize(s.pattern) });
     }
 
-    // Effects: icons show every effect in the current colours, so they're repainted on each change.
-    const effects = listbox($<HTMLElement>('[data-dropdown="effect"]'), () => state.pattern, (v) => {
+    const effects = dropdown('effect', () => state.pattern, (v) => {
       const p = PATTERNS.find((x) => x.id === v)!;
       state.pattern = p.id;
       setSize(p.id, p.defaultSize);
       state.size = p.defaultSize;
       render();
-      commit();
     });
 
+    // Shape, transition, ink and blend: each option previews your current gradient with just that changed.
+    // Shape and transition are about the gradient, so their previews leave the texture off.
+    type Simple = 'kind' | 'transition' | 'ink' | 'blend';
+    const simple = (['kind', 'transition', 'ink', 'blend'] as const).map((key) => ({
+      key,
+      box: dropdown(key, () => state[key], (v) => {
+        (state as Record<Simple, string>)[key] = v;
+        render();
+      }),
+    }));
+
+    // Options preview the current state, so they're repainted on every change.
     const paintIcons = () => {
-      const presetIcon = presets.trigger.querySelector<HTMLElement>('[data-preset-icon]')!;
-      paintIcon(presetIcon, { ...state, size: iconSize(state.pattern) });
-      for (const icon of root.querySelectorAll<HTMLElement>('[data-dropdown="effect"] [data-icon]')) {
-        const id = icon.dataset.icon as State['pattern'];
+      const now = { ...state, size: iconSize(state.pattern) };
+      paintIcon(presets.triggerIcon, now);
+      paintIcon(effects.triggerIcon, now);
+      for (const icon of effects.optionIcons) {
+        const id = icon.dataset.optionIcon as State['pattern'];
         paintIcon(icon, { ...state, pattern: id, size: iconSize(id), tilt: id === 'fluted' ? 90 : state.tilt });
+      }
+      for (const { key, box } of simple) {
+        const texture = key === 'ink' || key === 'blend';
+        paintIcon(box.triggerIcon, now, texture);
+        for (const icon of box.optionIcons) paintIcon(icon, { ...now, [key]: icon.dataset.optionIcon }, texture);
+        box.sync();
       }
       // Once you change anything, the preset button says so.
       const p = PRESETS[presetIndex];
       const edited = JSON.stringify(state) !== JSON.stringify(presetState(presetIndex));
       presets.sync(edited ? `${p.name} <span class="edited">· edited</span>` : p.name);
-      effects.sync(PATTERNS.find((x) => x.id === state.pattern)!.label);
+      effects.sync();
     };
 
     root.addEventListener('input', (e) => {
@@ -812,15 +716,11 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         if (v === null) return;
         inputs[t.dataset.num as NumKey].value = String(v);
       }
-      state.kind = inputs.kind.value as State['kind'];
-      state.transition = inputs.transition.value as State['transition'];
       state.angle = Number(inputs.angle.value);
       state.size = Number(inputs.size.value);
       state.tilt = Number(inputs.tilt.value);
       state.strength = Number(inputs.strength.value);
       state.fade = Number(inputs.fade.value);
-      state.ink = inputs.ink.value as State['ink'];
-      state.blend = inputs.blend.value as State['blend'];
       render();
     });
     // Clicking a number selects it, so typing replaces it. Safari clears the selection on mouseup,
