@@ -26,6 +26,8 @@ export type PatternId =
 
 export type State = {
   stops: string[];
+  /** Where each stop sits, 0–100%. Evenly spread unless you change them. */
+  positions: number[];
   kind: 'linear' | 'radial' | 'conic';
   transition: 'oklab' | 'oklch' | 'srgb' | 'stepped';
   angle: number;
@@ -115,7 +117,7 @@ const ASCII_RAMP = '.:-=+*#%@';
 
 const base = { kind: 'linear', transition: 'oklab', tilt: 135, fade: 12, ink: 'light', blend: 'overlay' } as const;
 
-export const PRESETS: { name: string; stops: string[]; state: Omit<State, 'stops'> }[] = [
+export const PRESETS: { name: string; stops: string[]; state: Omit<State, 'stops' | 'positions'> }[] = [
   {
     name: 'Late shift',
     stops: ['#1f2347', '#463d78', '#93709f', '#e0a79b', '#f6d3aa'],
@@ -484,12 +486,31 @@ export function texture(s: State): Texture {
   }
 }
 
-/** Stops, as hard-edged bands or evenly spread for a smooth blend. */
-function stopList(s: State): string {
-  const stops = s.kind === 'conic' ? [...s.stops, s.stops[0]] : s.stops;
-  if (s.transition !== 'stepped') return stops.join(', ');
+/** n stops spread evenly from 0% to 100%. */
+export const evenPositions = (n: number) => Array.from({ length: n }, (_, i) => r((i / (n - 1)) * 100));
+
+const isEven = (s: State) => evenPositions(s.stops.length).every((p, i) => Math.abs(p - s.positions[i]) < 0.01);
+
+/** A preset as a full state, with its stops spread evenly. */
+export const presetState = (i: number): State => ({
+  ...PRESETS[i].state,
+  stops: [...PRESETS[i].stops],
+  positions: evenPositions(PRESETS[i].stops.length),
+});
+
+/** Stops for the gradient. Evenly spread stops need no positions, so they're left out of the CSS. */
+export function stopList(s: State): string {
+  const even = isEven(s);
   const n = s.stops.length;
-  return s.stops.map((c, i) => `${c} ${r((i / n) * 100)}% ${r(((i + 1) / n) * 100)}%`).join(', ');
+  if (s.transition === 'stepped') {
+    // Equal bands when evenly spread; otherwise each colour owns the stretch nearest its stop.
+    const edge = (i: number) =>
+      even ? r((i / n) * 100) : i <= 0 ? 0 : i >= n ? 100 : r((s.positions[i - 1] + s.positions[i]) / 2);
+    return s.stops.map((c, i) => `${c} ${edge(i)}% ${edge(i + 1)}%`).join(', ');
+  }
+  const list = s.stops.map((c, i) => (even ? c : `${c} ${s.positions[i]}%`));
+  if (s.kind === 'conic') list.push(even ? s.stops[0] : `${s.stops[0]} 100%`);
+  return list.join(', ');
 }
 
 /** Where a radial gradient starts, so the angle slider still means "which way it goes". */

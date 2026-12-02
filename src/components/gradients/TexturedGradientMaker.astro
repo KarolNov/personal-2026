@@ -16,7 +16,13 @@ import { PATTERNS, PRESETS } from './textured-gradient';
 
     <div class="controls">
       <div class="dropdown" data-dropdown="preset">
-        <span class="dropdown-label" id="tg-preset-label">Presets</span>
+        <div class="label-row">
+          <span class="dropdown-label" id="tg-preset-label">Presets</span>
+          <span class="history">
+            <button type="button" class="quiet" aria-keyshortcuts="Meta+Z Control+Z" disabled data-undo>undo</button>
+            <button type="button" class="quiet" aria-keyshortcuts="Meta+Shift+Z Control+Y" disabled data-redo>redo</button>
+          </span>
+        </div>
         <button
           type="button"
           class="trigger"
@@ -68,8 +74,8 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       </fieldset>
 
       <label class="slider">
-        <span>Angle <output data-out="angle"></output></span>
-        <input type="range" min="0" max="360" step="1" data-angle />
+        <span>Angle <span class="num"><input type="number" inputmode="numeric" min="0" max="360" step="1" aria-label="Angle in degrees" data-num="angle" /><span class="unit">°</span></span></span>
+        <input type="range" min="0" max="360" step="1" aria-label="Angle" data-angle />
       </label>
 
       <div class="dropdown" data-dropdown="effect">
@@ -97,20 +103,20 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       </div>
 
       <label class="slider">
-        <span><span data-size-label>Size</span> <output data-out="size"></output></span>
-        <input type="range" min="2" max="40" step="1" data-size />
+        <span><span data-size-label>Size</span> <span class="num"><input type="number" inputmode="numeric" min="2" max="40" step="1" aria-label="Size in pixels" data-num="size" /><span class="unit">&nbsp;px</span></span></span>
+        <input type="range" min="2" max="40" step="1" aria-label="Size" data-size />
       </label>
       <label class="slider" data-tilt-row>
-        <span>Line angle <output data-out="tilt"></output></span>
-        <input type="range" min="0" max="180" step="5" data-tilt />
+        <span>Line angle <span class="num"><input type="number" inputmode="numeric" min="0" max="180" step="1" aria-label="Line angle in degrees" data-num="tilt" /><span class="unit">°</span></span></span>
+        <input type="range" min="0" max="180" step="1" aria-label="Line angle" data-tilt />
       </label>
       <label class="slider">
-        <span><span data-amount-label>Strength</span> <output data-out="strength"></output></span>
-        <input type="range" min="5" max="100" step="1" data-strength />
+        <span><span data-amount-label>Strength</span> <span class="num"><input type="number" inputmode="numeric" min="5" max="100" step="1" aria-label="Strength in percent" data-num="strength" /><span class="unit">%</span></span></span>
+        <input type="range" min="5" max="100" step="1" aria-label="Strength" data-strength />
       </label>
       <label class="slider">
-        <span>Fade at the edges <output data-out="fade"></output></span>
-        <input type="range" min="0" max="45" step="1" data-fade />
+        <span>Fade at the edges <span class="num"><input type="number" inputmode="numeric" min="0" max="45" step="1" aria-label="Fade at the edges in percent" data-num="fade" /><span class="unit">%</span></span></span>
+        <input type="range" min="0" max="45" step="1" aria-label="Fade at the edges" data-fade />
       </label>
 
       <fieldset class="row">
@@ -225,7 +231,42 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     margin-bottom: 0.35rem;
     padding: 0;
   }
-  output { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 0.8rem; }
+  /* Numbers you can type into, styled as plain readouts until you hover or focus them. */
+  /* Global within the widget: the stop positions are built by the script, outside Astro's scoping. */
+  .maker :global(.num) {
+    display: inline-flex;
+    align-items: baseline;
+    font-weight: 400;
+    color: var(--muted);
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+  }
+  .maker :global(.num input) {
+    width: 3ch;
+    min-width: 1ch;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px dashed transparent;
+    border-radius: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    -moz-appearance: textfield;
+    appearance: textfield;
+    transition: color 150ms, border-color 150ms;
+  }
+  .maker :global(.num input::-webkit-inner-spin-button),
+  .maker :global(.num input::-webkit-outer-spin-button) { -webkit-appearance: none; margin: 0; }
+  .maker :global(.num:hover input) { border-bottom-color: currentColor; }
+  .maker :global(.num input:focus) { outline: none; color: var(--fg); border-bottom-color: var(--accent); }
+
+  .label-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.35rem; }
+  .label-row .dropdown-label { margin-bottom: 0; }
+  .history { display: inline-flex; gap: 0.6rem; }
+  .quiet:disabled { opacity: 0.4; cursor: default; }
+  .quiet:disabled:hover { color: var(--muted); }
 
   .quiet {
     border: 0;
@@ -244,7 +285,8 @@ import { PATTERNS, PRESETS } from './textured-gradient';
   .stops { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
   .stops { align-items: flex-start; }
   .stops :global(.stop) { position: relative; display: grid; justify-items: center; gap: 0.15rem; }
-  .stops :global(.at) { font-family: var(--font-mono); font-size: 0.68rem; color: var(--muted); }
+  .stops :global(.num) { font-size: 0.68rem; }
+  .stops :global(.stop) { min-width: 2.4rem; }
   .stops :global(input[type='color']) {
     display: block;
     width: 2.4rem;
@@ -460,7 +502,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
 </style>
 
 <script>
-  import { PATTERNS, PRESETS, buildCss, texture, type State } from './textured-gradient';
+  import { PATTERNS, PRESETS, buildCss, evenPositions, presetState, texture, type State } from './textured-gradient';
 
   for (const root of document.querySelectorAll<HTMLElement>('[data-maker]')) {
     const $ = <T,>(sel: string) => root.querySelector(sel) as T;
@@ -482,9 +524,22 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       ink: $<HTMLSelectElement>('[data-ink]'),
       blend: $<HTMLSelectElement>('[data-blend]'),
     };
-    const out = (name: string) => $<HTMLOutputElement>(`[data-out="${name}"]`);
+    type NumKey = 'angle' | 'size' | 'tilt' | 'strength' | 'fade';
+    const nums = [...root.querySelectorAll<HTMLInputElement>('[data-num]')];
 
-    let state: State = { ...PRESETS[0].state, stops: [...PRESETS[0].stops] };
+    /** Size a number input to its contents, so it reads like plain text. */
+    const fit = (el: HTMLInputElement) => (el.style.width = `${Math.max(1, el.value.length) + 0.3}ch`);
+    /** A number input's value, clamped to its range, or null while it isn't a number yet. */
+    const numValue = (el: HTMLInputElement, clamp: boolean) => {
+      const v = el.valueAsNumber;
+      if (Number.isNaN(v)) return null;
+      const [mn, mx] = [Number(el.min), Number(el.max)];
+      if (clamp) return Math.min(mx, Math.max(mn, Math.round(v)));
+      return v >= mn && v <= mx ? Math.round(v) : null;
+    };
+
+    let state: State = presetState(0);
+    const isEven = () => JSON.stringify(state.positions) === JSON.stringify(evenPositions(state.stops.length));
 
     const renderStops = () => {
       stopsEl.replaceChildren(
@@ -500,10 +555,32 @@ import { PATTERNS, PRESETS } from './textured-gradient';
             update(false);
           });
           wrap.appendChild(input);
+          // The stop's position, editable like the other numbers.
           const at = document.createElement('span');
-          at.className = 'at';
-          const n = state.stops.length;
-          at.textContent = `${Math.round((i / (n - 1)) * 100)}%`;
+          at.className = 'num';
+          const pos = document.createElement('input');
+          Object.assign(pos, { type: 'number', min: '0', max: '100', step: '1', inputMode: 'numeric' });
+          pos.value = String(state.positions[i]);
+          pos.dataset.stopPos = String(i);
+          pos.setAttribute('aria-label', `Colour ${i + 1} position in percent`);
+          fit(pos);
+          pos.addEventListener('input', () => {
+            fit(pos);
+            const v = numValue(pos, false);
+            if (v === null) return;
+            state.positions[i] = v;
+            update(false);
+          });
+          pos.addEventListener('change', () => {
+            state.positions[i] = numValue(pos, true) ?? state.positions[i];
+            pos.value = String(state.positions[i]);
+            fit(pos);
+            update(false);
+          });
+          const unit = document.createElement('span');
+          unit.textContent = '%';
+          at.appendChild(pos);
+          at.appendChild(unit);
           wrap.appendChild(at);
           if (state.stops.length > 2) {
             const remove = document.createElement('button');
@@ -512,8 +589,12 @@ import { PATTERNS, PRESETS } from './textured-gradient';
             remove.textContent = '×';
             remove.setAttribute('aria-label', `Remove colour ${i + 1}`);
             remove.addEventListener('click', () => {
+              const even = isEven();
               state.stops.splice(i, 1);
+              if (even) state.positions = evenPositions(state.stops.length);
+              else state.positions.splice(i, 1);
               update();
+              commit();
             });
             wrap.appendChild(remove);
           }
@@ -527,8 +608,11 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         add.textContent = '+';
         add.setAttribute('aria-label', 'Add a colour');
         add.addEventListener('click', () => {
+          const even = isEven();
           state.stops.push(state.stops.at(-1)!);
+          state.positions = even ? evenPositions(state.stops.length) : [...state.positions, 100];
           update();
+          commit();
         });
         stopsEl.appendChild(add);
       }
@@ -567,19 +651,24 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       // The card footer from the original post: the effect and its parameter.
       const [key, param] =
         pattern.spec?.(state) ?? [pattern.sizeLabel, pattern.tilts ? `${state.size} px at ${state.tilt}°` : `${state.size} px`];
-      // Dark text on a light end, light text on a dark one, like the original cards.
-      const hex = state.stops.at(-1)!.replace('#', '');
+      // Dark text on a light end, light text on a dark one, like the original cards. The readout sits at
+      // the bottom, so check whichever end of a linear gradient is down there.
+      const bottomIsFirst = state.kind === 'linear' && Math.cos((state.angle * Math.PI) / 180) > 0;
+      const hex = (bottomIsFirst ? state.stops[0] : state.stops.at(-1)!).replace('#', '');
       const [cr, cg, cb] = [0, 2, 4].map((o) => parseInt(hex.slice(o, o + 2), 16) / 255);
       const light = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb > 0.55;
       preview.style.setProperty('--spec-fg', light ? '#1c1b19' : '#fff');
       preview.style.setProperty('--spec-shadow', light ? 'none' : '0 1px 2px rgb(0 0 0 / 0.35)');
       $<HTMLElement>('[data-spec]').innerHTML =
         `<dt>effect</dt><dd>${pattern.label}</dd><dt>${key}</dt><dd>${param}</dd>`;
-      out('angle').textContent = `${state.angle}°`;
-      out('size').textContent = `${state.size} px`;
-      out('tilt').textContent = `${state.tilt}°`;
-      out('strength').textContent = `${state.strength}%`;
-      out('fade').textContent = state.fade ? `${state.fade}%` : 'off';
+      for (const el of nums) {
+        const range = inputs[el.dataset.num as NumKey];
+        el.min = range.min;
+        el.max = range.max;
+        // Leave the one you're typing in alone.
+        if (el !== document.activeElement) el.value = String(state[el.dataset.num as NumKey]);
+        fit(el);
+      }
       const css = buildCss(state, '.textured-gradient');
       cssEl.textContent = css;
       // Most effects are a few hundred bytes. The ones drawn as big inline SVGs aren't, so say so.
@@ -603,7 +692,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     };
     const paintIcon = (icon: HTMLElement, s: State) => {
       const t = texture(s);
-      icon.style.background = `linear-gradient(180deg in oklab, ${s.stops.join(', ')})`;
+      icon.style.background = `linear-gradient(180deg in oklab, ${s.stops.map((c, i) => `${c} ${s.positions[i]}%`).join(', ')})`;
       const layer = icon.firstElementChild as HTMLElement;
       layer.style.backgroundImage = t.image;
       layer.style.backgroundSize = t.size ?? '';
@@ -611,7 +700,6 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       layer.style.mixBlendMode = s.blend === 'normal' ? 'normal' : s.blend;
       layer.style.opacity = String(Math.max(0.5, s.strength / 100));
     };
-    const presetState = (i: number): State => ({ ...PRESETS[i].state, stops: [...PRESETS[i].stops] });
 
     // A button that opens a grid of options (role=listbox), driven by mouse or keyboard.
     function listbox(wrap: HTMLElement, selected: () => string, choose: (value: string) => void) {
@@ -691,6 +779,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       state = presetState(presetIndex);
       syncControls();
       update();
+      commit();
     });
     for (const icon of $<HTMLElement>('[data-dropdown="preset"] [data-menu]').querySelectorAll<HTMLElement>('[data-preset-icon]')) {
       const s = presetState(Number(icon.dataset.presetIcon));
@@ -704,6 +793,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       setSize(p.id, p.defaultSize);
       state.size = p.defaultSize;
       render();
+      commit();
     });
 
     const paintIcons = () => {
@@ -722,7 +812,14 @@ import { PATTERNS, PRESETS } from './textured-gradient';
 
     root.addEventListener('input', (e) => {
       const t = e.target as HTMLInputElement;
-      if (t.type === 'color') return;
+      if (t.type === 'color' || t.dataset.stopPos) return;
+      // A typed number moves its slider, once it's a number in range.
+      if (t.dataset.num) {
+        fit(t);
+        const v = numValue(t, false);
+        if (v === null) return;
+        inputs[t.dataset.num as NumKey].value = String(v);
+      }
       state.kind = inputs.kind.value as State['kind'];
       state.transition = inputs.transition.value as State['transition'];
       state.angle = Number(inputs.angle.value);
@@ -734,9 +831,86 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       state.blend = inputs.blend.value as State['blend'];
       render();
     });
+    // Clicking a number selects it, so typing replaces it. Safari clears the selection on mouseup,
+    // so the first mouseup after focusing is ignored.
+    root.addEventListener('focusin', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (!t.matches('input[type="number"]')) return;
+      t.select();
+      t.addEventListener('mouseup', (m) => m.preventDefault(), { once: true });
+    });
+
+    // On leaving a typed number, snap it into range.
+    for (const el of nums)
+      el.addEventListener('change', () => {
+        const v = numValue(el, true);
+        if (v !== null) inputs[el.dataset.num as NumKey].value = String(v);
+        el.value = inputs[el.dataset.num as NumKey].value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
     $<HTMLButtonElement>('[data-reverse]').addEventListener('click', () => {
       state.stops.reverse();
+      state.positions = state.positions.map((p) => Math.round((100 - p) * 100) / 100).reverse();
       update();
+      commit();
+    });
+
+    // Undo/redo: snapshots of the state, kept in memory only. A change is recorded when it's finished
+    // (slider released, picker closed, number entered), not on every step of a drag.
+    type Snapshot = { state: State; presetIndex: number };
+    const snap = (): Snapshot => structuredClone({ state, presetIndex });
+    const undoStack: Snapshot[] = [];
+    const redoStack: Snapshot[] = [];
+    let committed = snap();
+    const undoBtn = $<HTMLButtonElement>('[data-undo]');
+    const redoBtn = $<HTMLButtonElement>('[data-redo]');
+    const syncHistory = () => {
+      undoBtn.disabled = !undoStack.length;
+      redoBtn.disabled = !redoStack.length;
+    };
+    function commit() {
+      const now = snap();
+      if (JSON.stringify(now) === JSON.stringify(committed)) return;
+      undoStack.push(committed);
+      if (undoStack.length > 200) undoStack.shift();
+      redoStack.length = 0;
+      committed = now;
+      syncHistory();
+    }
+    const restore = (s: Snapshot) => {
+      committed = s;
+      ({ state, presetIndex } = structuredClone(s));
+      syncControls();
+      update();
+      syncHistory();
+    };
+    const undo = () => {
+      commit(); // anything still in progress counts as a step
+      const prev = undoStack.pop();
+      if (!prev) return;
+      redoStack.push(committed);
+      restore(prev);
+    };
+    const redo = () => {
+      const next = redoStack.pop();
+      if (!next) return;
+      undoStack.push(committed);
+      restore(next);
+    };
+    undoBtn.addEventListener('click', undo);
+    redoBtn.addEventListener('click', redo);
+    root.addEventListener('change', commit);
+    root.addEventListener('keydown', (e) => {
+      // Typing in a number keeps the browser's own undo.
+      if ((e.target as HTMLElement).matches('input[type="number"]')) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey) undo();
+      else if ((key === 'z' && e.shiftKey) || key === 'y') redo();
+      else return;
+      e.preventDefault();
     });
 
     // The CSS is collapsed by default: most people just want to copy it.
