@@ -9,8 +9,10 @@ import { PATTERNS, PRESETS } from './textured-gradient';
   <div class="workspace">
     <div class="stage">
       <div class="preview" data-preview>
-        <dl class="spec" data-spec aria-live="polite"></dl>
-        <span class="hint">Drag the corner to resize</span>
+        <div class="foot">
+          <dl class="spec" data-spec aria-live="polite"></dl>
+          <span class="hint">Drag the corner to resize</span>
+        </div>
       </div>
     </div>
 
@@ -189,22 +191,24 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     resize: both;
     overflow: hidden;
   }
-  .hint {
+  /* The readout sits on a small frosted panel, so it stays readable over any gradient, light or dark. */
+  .foot {
     position: absolute;
-    right: 0.75rem;
+    left: 0.6rem;
+    right: 0.6rem;
     bottom: 0.6rem;
-    font-size: 0.72rem;
-    color: var(--spec-fg, #fff);
-    opacity: 0.6;
-    text-shadow: var(--spec-shadow, none);
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: 7px;
+    background: rgb(12 10 14 / 0.55);
+    -webkit-backdrop-filter: blur(8px) saturate(1.2);
+    backdrop-filter: blur(8px) saturate(1.2);
+    color: #fff;
     pointer-events: none;
   }
-
+  .hint { justify-self: end; font-size: 0.7rem; opacity: 0.6; }
   .spec {
-    position: absolute;
-    left: 0.85rem;
-    right: 0.85rem;
-    bottom: 2rem;
     display: grid;
     grid-template-columns: auto auto;
     justify-content: space-between;
@@ -212,9 +216,6 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     margin: 0;
     font-family: var(--font-mono);
     font-size: 0.75rem;
-    color: var(--spec-fg, #fff);
-    text-shadow: var(--spec-shadow, none);
-    pointer-events: none;
   }
   .spec :global(dt) { opacity: 0.65; }
   .spec :global(dd) { margin: 0; text-align: right; }
@@ -495,7 +496,6 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       border-bottom: 1px solid var(--border);
     }
     .preview { position: relative; top: 0; height: 11rem; max-height: 40vh; }
-    .spec { bottom: 0.6rem; }
     .hint { display: none; }
     .controls { padding: 0.9rem; }
   }
@@ -651,14 +651,6 @@ import { PATTERNS, PRESETS } from './textured-gradient';
       // The card footer from the original post: the effect and its parameter.
       const [key, param] =
         pattern.spec?.(state) ?? [pattern.sizeLabel, pattern.tilts ? `${state.size} px at ${state.tilt}°` : `${state.size} px`];
-      // Dark text on a light end, light text on a dark one, like the original cards. The readout sits at
-      // the bottom, so check whichever end of a linear gradient is down there.
-      const bottomIsFirst = state.kind === 'linear' && Math.cos((state.angle * Math.PI) / 180) > 0;
-      const hex = (bottomIsFirst ? state.stops[0] : state.stops.at(-1)!).replace('#', '');
-      const [cr, cg, cb] = [0, 2, 4].map((o) => parseInt(hex.slice(o, o + 2), 16) / 255);
-      const light = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb > 0.55;
-      preview.style.setProperty('--spec-fg', light ? '#1c1b19' : '#fff');
-      preview.style.setProperty('--spec-shadow', light ? 'none' : '0 1px 2px rgb(0 0 0 / 0.35)');
       $<HTMLElement>('[data-spec]').innerHTML =
         `<dt>effect</dt><dd>${pattern.label}</dd><dt>${key}</dt><dd>${param}</dd>`;
       for (const el of nums) {
