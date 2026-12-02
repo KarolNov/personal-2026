@@ -201,10 +201,10 @@ import { PATTERNS, PRESETS } from './textured-gradient';
     gap: 0.3rem;
     padding: 0.5rem 0.65rem;
     border-radius: 7px;
-    background: rgb(12 10 14 / 0.55);
-    -webkit-backdrop-filter: blur(8px) saturate(1.2);
-    backdrop-filter: blur(8px) saturate(1.2);
+    /* Light enough that the texture shows through; the text shadow carries legibility over light ends. */
+    background: rgb(12 10 14 / 0.28);
     color: #fff;
+    text-shadow: 0 0 3px rgb(0 0 0 / 0.55), 0 1px 1px rgb(0 0 0 / 0.4);
     pointer-events: none;
   }
   .hint { justify-self: end; font-size: 0.7rem; opacity: 0.6; }
