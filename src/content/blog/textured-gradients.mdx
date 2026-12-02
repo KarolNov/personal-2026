@@ -1,0 +1,22 @@
+---
+title: Textured gradients
+description: A small generator for gradients with a texture on top (hatching, film grain, halftone, contour bands, ascii and more) that gives you the CSS to copy.
+pubDate: 2026-12-02
+tags: [css, design, tools]
+---
+
+import TexturedGradientMaker from '../../components/gradients/TexturedGradientMaker.astro';
+
+I was doom scrolling Twitter (bad habit!) when I ran into
+[this post of 20 textured gradients](https://x.com/heydamir/status/2127852614994075657) from
+[Damir Sokolovsky](https://x.com/heydamir). I loved it so much I had to build this: pick a preset or your own colours,
+an angle and an effect, then copy the CSS.
+
+<TexturedGradientMaker />
+
+Every effect is a tile, either a repeating CSS gradient or a small inline SVG, so it works at any size without
+stretching. The texture sits on a `::before` behind your content and blends into the gradient, which is why the lines
+pick up its colours instead of sitting on top in flat white.
+
+If you enjoy it, make sure to check out [Damir's work](https://heydamir.design). He seems like a creative designer
+with great taste!

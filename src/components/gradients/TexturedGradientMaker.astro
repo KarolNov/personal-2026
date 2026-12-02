@@ -1,0 +1,767 @@
+---
+// Textured gradient maker: a gradient with a repeating texture on top, and the CSS to get it.
+// Every effect is a tile (a repeating CSS gradient or a small SVG), so it holds up at any size.
+// The pure CSS generation lives in ./textured-gradient.ts; this file is the UI around it.
+import { PATTERNS, PRESETS } from './textured-gradient';
+---
+
+<figure class="maker" data-maker>
+  <div class="workspace">
+    <div class="stage">
+      <div class="preview" data-preview>
+        <dl class="spec" data-spec aria-live="polite"></dl>
+        <span class="hint">Drag the corner to resize</span>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="dropdown" data-dropdown="preset">
+        <span class="dropdown-label" id="tg-preset-label">Presets</span>
+        <button
+          type="button"
+          class="trigger"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+          aria-labelledby="tg-preset-label tg-preset-name"
+          data-trigger
+        >
+          <span class="icon" data-preset-icon="0"><span></span></span>
+          <span id="tg-preset-name" class="name" data-name>{PRESETS[0].name}</span>
+          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+        </button>
+        <ul class="menu" role="listbox" aria-labelledby="tg-preset-label" tabindex="-1" hidden data-menu>
+          {PRESETS.map((p, i) => (
+            <li role="option" id={`tg-preset-${i}`} data-value={i} aria-selected="false">
+              <span class="icon" data-preset-icon={i}><span></span></span>
+              {p.name}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <fieldset>
+        <legend>
+          Colours
+          <button type="button" class="quiet" data-reverse>reverse</button>
+        </legend>
+        <div class="stops" data-stops></div>
+      </fieldset>
+
+      <fieldset class="row">
+        <label class="field">
+          <span>Shape</span>
+          <select data-kind>
+            <option value="linear">Linear</option>
+            <option value="radial">Radial</option>
+            <option value="conic">Conic</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Transition</span>
+          <select data-transition>
+            <option value="oklab">Smooth (OKLab)</option>
+            <option value="oklch">Vivid (OKLCH)</option>
+            <option value="srgb">Classic (sRGB)</option>
+            <option value="stepped">Stepped bands</option>
+          </select>
+        </label>
+      </fieldset>
+
+      <label class="slider">
+        <span>Angle <output data-out="angle"></output></span>
+        <input type="range" min="0" max="360" step="1" data-angle />
+      </label>
+
+      <div class="dropdown" data-dropdown="effect">
+        <span class="dropdown-label" id="tg-effect-label">Effect</span>
+        <button
+          type="button"
+          class="trigger"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+          aria-labelledby="tg-effect-label tg-effect-name"
+          data-trigger
+        >
+          <span class="icon" data-icon={PATTERNS[0].id}><span></span></span>
+          <span id="tg-effect-name" class="name" data-name>{PATTERNS[0].label}</span>
+          <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
+        </button>
+        <ul class="menu" role="listbox" aria-labelledby="tg-effect-label" tabindex="-1" hidden data-menu>
+          {PATTERNS.map((p) => (
+            <li role="option" id={`tg-effect-${p.id}`} data-value={p.id} aria-selected="false">
+              <span class="icon" data-icon={p.id}><span></span></span>
+              {p.label}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <label class="slider">
+        <span><span data-size-label>Size</span> <output data-out="size"></output></span>
+        <input type="range" min="2" max="40" step="1" data-size />
+      </label>
+      <label class="slider" data-tilt-row>
+        <span>Line angle <output data-out="tilt"></output></span>
+        <input type="range" min="0" max="180" step="5" data-tilt />
+      </label>
+      <label class="slider">
+        <span><span data-amount-label>Strength</span> <output data-out="strength"></output></span>
+        <input type="range" min="5" max="100" step="1" data-strength />
+      </label>
+      <label class="slider">
+        <span>Fade at the edges <output data-out="fade"></output></span>
+        <input type="range" min="0" max="45" step="1" data-fade />
+      </label>
+
+      <fieldset class="row">
+        <label class="field" data-ink-field>
+          <span>Ink</span>
+          <select data-ink>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Blend</span>
+          <select data-blend>
+            <option value="overlay">Overlay</option>
+            <option value="soft-light">Soft light</option>
+            <option value="normal">Normal</option>
+          </select>
+        </label>
+      </fieldset>
+    </div>
+  </div>
+
+  <div class="code">
+    <div class="code-head">
+      <button type="button" class="toggle" aria-expanded="false" aria-controls="tg-css" data-toggle-css>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" /></svg>
+        CSS <span class="bytes" data-bytes></span>
+      </button>
+      <button type="button" class="quiet" data-copy>copy</button>
+    </div>
+    <p class="weight" data-weight hidden></p>
+    <pre id="tg-css" hidden><code data-css></code></pre>
+  </div>
+  <style data-live-style is:inline></style>
+</figure>
+
+<style>
+  .maker {
+    --w: min(54rem, 100vw - 2.5rem);
+    width: var(--w);
+    margin: 2.25rem calc((100% - var(--w)) / 2);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: var(--surface);
+    /* clip, not hidden: hidden would stop the preview sticking while you scroll the controls. */
+    overflow: clip;
+    font-size: 0.9rem;
+  }
+
+  /* Only a wrapper on narrow screens, so the sticky preview stops at the end of the controls. */
+  .workspace { display: contents; }
+  .stage {
+    padding: 1rem;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    min-width: 0;
+  }
+  .preview {
+    position: sticky;
+    top: 1rem;
+    width: 100%;
+    height: 30rem;
+    min-width: 6rem;
+    min-height: 6rem;
+    max-width: 100%;
+    max-height: 48rem;
+    border-radius: var(--radius);
+    resize: both;
+    overflow: hidden;
+  }
+  .hint {
+    position: absolute;
+    right: 0.75rem;
+    bottom: 0.6rem;
+    font-size: 0.72rem;
+    color: var(--spec-fg, #fff);
+    opacity: 0.6;
+    text-shadow: var(--spec-shadow, none);
+    pointer-events: none;
+  }
+
+  .spec {
+    position: absolute;
+    left: 0.85rem;
+    right: 0.85rem;
+    bottom: 2rem;
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: space-between;
+    gap: 0.15rem 1.5rem;
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    color: var(--spec-fg, #fff);
+    text-shadow: var(--spec-shadow, none);
+    pointer-events: none;
+  }
+  .spec :global(dt) { opacity: 0.65; }
+  .spec :global(dd) { margin: 0; text-align: right; }
+
+  .controls { padding: 1rem 1.1rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.85rem; align-content: start; min-width: 0; }
+  fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+  legend, .slider > span, .field > span {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    width: 100%;
+    font-weight: 600;
+    margin-bottom: 0.35rem;
+    padding: 0;
+  }
+  output { font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; font-family: var(--font-mono); font-size: 0.8rem; }
+
+  .quiet {
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    font-weight: 400;
+    font-size: 0.8rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: color 150ms;
+  }
+  .quiet:hover { color: var(--accent); }
+
+
+  .stops { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+  .stops { align-items: flex-start; }
+  .stops :global(.stop) { position: relative; display: grid; justify-items: center; gap: 0.15rem; }
+  .stops :global(.at) { font-family: var(--font-mono); font-size: 0.68rem; color: var(--muted); }
+  .stops :global(input[type='color']) {
+    display: block;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: none;
+    cursor: pointer;
+  }
+  .stops :global(input[type='color']::-webkit-color-swatch-wrapper) { padding: 0; }
+  .stops :global(input[type='color']::-webkit-color-swatch) { border: 0; border-radius: 7px; }
+  .stops :global(input[type='color']::-moz-color-swatch) { border: 0; border-radius: 7px; }
+  .stops :global(.remove) {
+    position: absolute;
+    top: -0.4rem;
+    right: -0.4rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 150ms;
+  }
+  .stops :global(.stop:hover .remove), .stops :global(.remove:focus-visible) { opacity: 1; }
+  @media (hover: none) { .stops :global(.remove) { opacity: 1; } }
+  .stops :global(.add) {
+    width: 2.4rem;
+    height: 2.4rem;
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    background: none;
+    color: var(--muted);
+    font-size: 1.1rem;
+    cursor: pointer;
+  }
+  .stops :global(.add:hover) { color: var(--accent); border-color: var(--accent); }
+
+  .dropdown { position: relative; }
+  .dropdown-label { display: block; font-weight: 600; margin-bottom: 0.35rem; }
+  .trigger {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.3rem 0.6rem 0.3rem 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 150ms, transform 120ms var(--ease-out);
+  }
+  .trigger:hover { border-color: color-mix(in oklab, var(--border), var(--fg) 25%); }
+  .trigger:active { transform: scale(0.99); }
+  .trigger .name { flex: 1; }
+  .trigger .edited { color: var(--muted); font-size: 0.8rem; }
+  .chevron { width: 1rem; height: 1rem; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms var(--ease-out); }
+  .trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+
+  .icon {
+    position: relative;
+    flex: none;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 6px;
+    overflow: hidden;
+    isolation: isolate;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+  .icon > :global(span) { position: absolute; inset: 0; }
+
+  .menu {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    right: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 0.15rem;
+    max-height: min(22rem, 60vh);
+    overflow: auto;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.3);
+    transform-origin: top center;
+    animation: menu-in 160ms var(--ease-out);
+  }
+  .menu[hidden] { display: none; }
+  .menu:focus { outline: none; }
+  .menu li {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .menu li.active { background: var(--code-bg); }
+  .menu li[aria-selected='true'] { color: var(--accent); font-weight: 600; }
+  @keyframes menu-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  }
+  @media (prefers-reduced-motion: reduce) { .menu { animation: none; } }
+
+  .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0.75rem; }
+  .field { display: block; }
+  select {
+    width: 100%;
+    padding: 0.3rem 0.45rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+  }
+  .slider { display: block; }
+  .slider[hidden], .field[hidden] { display: none; }
+  .slider input { width: 100%; margin: 0; accent-color: var(--accent); }
+
+  .code { grid-column: 1 / -1; border-top: 1px solid var(--border); background: var(--code-bg); }
+  .code-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.6rem 1rem;
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .weight {
+    margin: 0 1rem 0.75rem;
+    padding: 0.45rem 0.65rem;
+    border-left: 2px solid var(--danger);
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--danger) 10%, transparent);
+    font-size: 0.8rem;
+    line-height: 1.45;
+  }
+  .weight[hidden] { display: none; }
+  .code-head .quiet { text-transform: none; letter-spacing: 0; font-size: 0.85rem; color: var(--accent); }
+  .toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+    transition: color 150ms;
+  }
+  .toggle:hover { color: var(--fg); }
+  .toggle .chevron { width: 0.85rem; height: 0.85rem; stroke: currentColor; }
+  .toggle[aria-expanded='true'] .chevron { transform: rotate(90deg); }
+  .bytes { text-transform: none; letter-spacing: 0; opacity: 0.8; }
+  .bytes::before { content: '· '; }
+  .code pre[hidden] { display: none; }
+  /* Open, it shows the whole thing: you came here to read it. */
+  .code pre {
+    margin: 0;
+    padding: 0.25rem 1rem 1rem;
+    overflow-x: auto;
+    background: none;
+    border: 0;
+    font-size: 0.78rem;
+    line-height: 1.55;
+  }
+  /* Wrap long lines (the SVG data URLs are one very long line each). */
+  .code code { font-family: var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg); }
+
+  /* Touch screens can't drag the resize handle. */
+  @media (hover: none) {
+    .preview { resize: none; }
+    .hint { display: none; }
+  }
+
+  /* One column on narrow screens, with a short preview that stays on screen while you scroll the controls. */
+  @media (max-width: 44rem) {
+    .maker { grid-template-columns: minmax(0, 1fr); }
+    .workspace { display: block; }
+    .stage {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      padding: 0.6rem;
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .preview { position: relative; top: 0; height: 11rem; max-height: 40vh; }
+    .spec { bottom: 0.6rem; }
+    .hint { display: none; }
+    .controls { padding: 0.9rem; }
+  }
+</style>
+
+<script>
+  import { PATTERNS, PRESETS, buildCss, texture, type State } from './textured-gradient';
+
+  for (const root of document.querySelectorAll<HTMLElement>('[data-maker]')) {
+    const $ = <T,>(sel: string) => root.querySelector(sel) as T;
+    const stopsEl = $<HTMLElement>('[data-stops]');
+    const cssEl = $<HTMLElement>('[data-css]');
+    const live = $<HTMLStyleElement>('[data-live-style]');
+    const preview = $<HTMLElement>('[data-preview]');
+    const previewClass = `tg-preview-${Math.random().toString(36).slice(2, 8)}`;
+    preview.classList.add(previewClass);
+
+    const inputs = {
+      kind: $<HTMLSelectElement>('[data-kind]'),
+      transition: $<HTMLSelectElement>('[data-transition]'),
+      angle: $<HTMLInputElement>('[data-angle]'),
+      size: $<HTMLInputElement>('[data-size]'),
+      tilt: $<HTMLInputElement>('[data-tilt]'),
+      strength: $<HTMLInputElement>('[data-strength]'),
+      fade: $<HTMLInputElement>('[data-fade]'),
+      ink: $<HTMLSelectElement>('[data-ink]'),
+      blend: $<HTMLSelectElement>('[data-blend]'),
+    };
+    const out = (name: string) => $<HTMLOutputElement>(`[data-out="${name}"]`);
+
+    let state: State = { ...PRESETS[0].state, stops: [...PRESETS[0].stops] };
+
+    const renderStops = () => {
+      stopsEl.replaceChildren(
+        ...state.stops.map((color, i) => {
+          const wrap = document.createElement('div');
+          wrap.className = 'stop';
+          const input = document.createElement('input');
+          input.type = 'color';
+          input.value = color;
+          input.setAttribute('aria-label', `Colour ${i + 1}`);
+          input.addEventListener('input', () => {
+            state.stops[i] = input.value;
+            update(false);
+          });
+          wrap.appendChild(input);
+          const at = document.createElement('span');
+          at.className = 'at';
+          const n = state.stops.length;
+          at.textContent = `${Math.round((i / (n - 1)) * 100)}%`;
+          wrap.appendChild(at);
+          if (state.stops.length > 2) {
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'remove';
+            remove.textContent = '×';
+            remove.setAttribute('aria-label', `Remove colour ${i + 1}`);
+            remove.addEventListener('click', () => {
+              state.stops.splice(i, 1);
+              update();
+            });
+            wrap.appendChild(remove);
+          }
+          return wrap;
+        }),
+      );
+      if (state.stops.length < 6) {
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'add';
+        add.textContent = '+';
+        add.setAttribute('aria-label', 'Add a colour');
+        add.addEventListener('click', () => {
+          state.stops.push(state.stops.at(-1)!);
+          update();
+        });
+        stopsEl.appendChild(add);
+      }
+    };
+
+    // Each effect has its own sensible size range; set it before the value so it isn't clamped.
+    const setSize = (id: State['pattern'], size: number) => {
+      const p = PATTERNS.find((x) => x.id === id)!;
+      inputs.size.min = String(p.range[0]);
+      inputs.size.max = String(p.range[1]);
+      inputs.size.value = String(size);
+    };
+
+    // Push state into the controls (after a preset or a structural change).
+    const syncControls = () => {
+      inputs.kind.value = state.kind;
+      inputs.transition.value = state.transition;
+      inputs.angle.value = String(state.angle);
+      setSize(state.pattern, state.size);
+      inputs.tilt.value = String(state.tilt);
+      inputs.strength.value = String(state.strength);
+      inputs.fade.value = String(state.fade);
+      inputs.ink.value = state.ink;
+      inputs.blend.value = state.blend;
+    };
+
+    const render = () => {
+      const pattern = PATTERNS.find((p) => p.id === state.pattern)!;
+      $<HTMLElement>('[data-tilt-row]').hidden = !pattern.tilts;
+      const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
+      effects.trigger.querySelector<HTMLElement>('[data-icon]')!.dataset.icon = pattern.id;
+      paintIcons();
+      $<HTMLElement>('[data-size-label]').textContent = cap(pattern.sizeLabel);
+      $<HTMLElement>('[data-amount-label]').textContent = cap(pattern.amountLabel ?? 'strength');
+      $<HTMLElement>('[data-ink-field]').hidden = pattern.inked === false;
+      // The card footer from the original post: the effect and its parameter.
+      const [key, param] =
+        pattern.spec?.(state) ?? [pattern.sizeLabel, pattern.tilts ? `${state.size} px at ${state.tilt}°` : `${state.size} px`];
+      // Dark text on a light end, light text on a dark one, like the original cards.
+      const hex = state.stops.at(-1)!.replace('#', '');
+      const [cr, cg, cb] = [0, 2, 4].map((o) => parseInt(hex.slice(o, o + 2), 16) / 255);
+      const light = 0.2126 * cr + 0.7152 * cg + 0.0722 * cb > 0.55;
+      preview.style.setProperty('--spec-fg', light ? '#1c1b19' : '#fff');
+      preview.style.setProperty('--spec-shadow', light ? 'none' : '0 1px 2px rgb(0 0 0 / 0.35)');
+      $<HTMLElement>('[data-spec]').innerHTML =
+        `<dt>effect</dt><dd>${pattern.label}</dd><dt>${key}</dt><dd>${param}</dd>`;
+      out('angle').textContent = `${state.angle}°`;
+      out('size').textContent = `${state.size} px`;
+      out('tilt').textContent = `${state.tilt}°`;
+      out('strength').textContent = `${state.strength}%`;
+      out('fade').textContent = state.fade ? `${state.fade}%` : 'off';
+      const css = buildCss(state, '.textured-gradient');
+      cssEl.textContent = css;
+      // Most effects are a few hundred bytes. The ones drawn as big inline SVGs aren't, so say so.
+      const bytes = new TextEncoder().encode(css).length;
+      const weight = $<HTMLElement>('[data-weight]');
+      weight.hidden = bytes <= 5000;
+      $<HTMLElement>('[data-bytes]').textContent = `${(bytes / 1000).toFixed(1)} KB`;
+      weight.textContent = `Heads up: this effect is heavy, ${(bytes / 1000).toFixed(1)} KB of CSS, almost all of it an inline SVG. That's fine for one hero section, but if you use it a lot, save the SVG as a file and point url() at it so it's downloaded once and cached.`;
+      live.textContent = buildCss(state, `.${previewClass}`);
+    };
+
+    const update = (structural = true) => {
+      if (structural) renderStops();
+      render();
+    };
+
+    // Icons are tiny previews: a gradient with the effect on top, drawn near the small end of its range.
+    const iconSize = (id: State['pattern']) => {
+      const p = PATTERNS.find((x) => x.id === id)!;
+      return Math.max(p.range[0], Math.round(p.defaultSize * 0.6));
+    };
+    const paintIcon = (icon: HTMLElement, s: State) => {
+      const t = texture(s);
+      icon.style.background = `linear-gradient(180deg in oklab, ${s.stops.join(', ')})`;
+      const layer = icon.firstElementChild as HTMLElement;
+      layer.style.backgroundImage = t.image;
+      layer.style.backgroundSize = t.size ?? '';
+      layer.style.backgroundPosition = t.position ?? '';
+      layer.style.mixBlendMode = s.blend === 'normal' ? 'normal' : s.blend;
+      layer.style.opacity = String(Math.max(0.5, s.strength / 100));
+    };
+    const presetState = (i: number): State => ({ ...PRESETS[i].state, stops: [...PRESETS[i].stops] });
+
+    // A button that opens a grid of options (role=listbox), driven by mouse or keyboard.
+    function listbox(wrap: HTMLElement, selected: () => string, choose: (value: string) => void) {
+      const trigger = wrap.querySelector<HTMLButtonElement>('[data-trigger]')!;
+      const menu = wrap.querySelector<HTMLUListElement>('[data-menu]')!;
+      const options = [...menu.querySelectorAll<HTMLLIElement>('[role="option"]')];
+      let active = 0;
+
+      const setActive = (i: number) => {
+        active = (i + options.length) % options.length;
+        options.forEach((o, k) => o.classList.toggle('active', k === active));
+        menu.setAttribute('aria-activedescendant', options[active].id);
+        // Scroll inside the menu only; scrollIntoView would move the whole page.
+        const o = options[active];
+        if (o.offsetTop < menu.scrollTop) menu.scrollTop = o.offsetTop - 4;
+        else if (o.offsetTop + o.offsetHeight > menu.scrollTop + menu.clientHeight)
+          menu.scrollTop = o.offsetTop + o.offsetHeight - menu.clientHeight + 4;
+      };
+      const open = () => {
+        menu.hidden = false;
+        trigger.setAttribute('aria-expanded', 'true');
+        setActive(Math.max(0, options.findIndex((o) => o.dataset.value === selected())));
+        menu.focus({ preventScroll: true });
+      };
+      const close = (refocus = true) => {
+        if (menu.hidden) return;
+        menu.hidden = true;
+        trigger.setAttribute('aria-expanded', 'false');
+        if (refocus) trigger.focus({ preventScroll: true });
+      };
+      const pick = (i: number) => {
+        close();
+        choose(options[i].dataset.value!);
+      };
+
+      trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
+      trigger.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          open();
+        }
+      });
+      menu.addEventListener('keydown', (e) => {
+        const cols = getComputedStyle(menu).gridTemplateColumns.split(' ').length;
+        const moves: Record<string, number> = { ArrowDown: cols, ArrowUp: -cols, ArrowRight: 1, ArrowLeft: -1 };
+        if (e.key in moves) setActive(active + moves[e.key]);
+        else if (e.key === 'Home') setActive(0);
+        else if (e.key === 'End') setActive(options.length - 1);
+        else if (e.key === 'Enter' || e.key === ' ') pick(active);
+        else if (e.key === 'Escape') close();
+        else if (e.key === 'Tab') close(false);
+        else return;
+        e.preventDefault();
+      });
+      options.forEach((o, i) => {
+        o.addEventListener('pointermove', () => i !== active && setActive(i));
+        o.addEventListener('click', () => pick(i));
+      });
+      document.addEventListener('pointerdown', (e) => {
+        if (!menu.hidden && !wrap.contains(e.target as Node)) close(false);
+      });
+
+      return {
+        trigger,
+        /** Mark the selected option and show it on the button. */
+        sync(label: string) {
+          for (const o of options) o.setAttribute('aria-selected', String(o.dataset.value === selected()));
+          trigger.querySelector<HTMLElement>('[data-name]')!.innerHTML = label;
+        },
+      };
+    }
+
+    // Presets: each icon shows that preset as it is, painted once.
+    let presetIndex = 0;
+    const presets = listbox($<HTMLElement>('[data-dropdown="preset"]'), () => String(presetIndex), (v) => {
+      presetIndex = Number(v);
+      state = presetState(presetIndex);
+      syncControls();
+      update();
+    });
+    for (const icon of $<HTMLElement>('[data-dropdown="preset"] [data-menu]').querySelectorAll<HTMLElement>('[data-preset-icon]')) {
+      const s = presetState(Number(icon.dataset.presetIcon));
+      paintIcon(icon, { ...s, size: iconSize(s.pattern) });
+    }
+
+    // Effects: icons show every effect in the current colours, so they're repainted on each change.
+    const effects = listbox($<HTMLElement>('[data-dropdown="effect"]'), () => state.pattern, (v) => {
+      const p = PATTERNS.find((x) => x.id === v)!;
+      state.pattern = p.id;
+      setSize(p.id, p.defaultSize);
+      state.size = p.defaultSize;
+      render();
+    });
+
+    const paintIcons = () => {
+      const presetIcon = presets.trigger.querySelector<HTMLElement>('[data-preset-icon]')!;
+      paintIcon(presetIcon, { ...state, size: iconSize(state.pattern) });
+      for (const icon of root.querySelectorAll<HTMLElement>('[data-dropdown="effect"] [data-icon]')) {
+        const id = icon.dataset.icon as State['pattern'];
+        paintIcon(icon, { ...state, pattern: id, size: iconSize(id), tilt: id === 'fluted' ? 90 : state.tilt });
+      }
+      // Once you change anything, the preset button says so.
+      const p = PRESETS[presetIndex];
+      const edited = JSON.stringify(state) !== JSON.stringify(presetState(presetIndex));
+      presets.sync(edited ? `${p.name} <span class="edited">· edited</span>` : p.name);
+      effects.sync(PATTERNS.find((x) => x.id === state.pattern)!.label);
+    };
+
+    root.addEventListener('input', (e) => {
+      const t = e.target as HTMLInputElement;
+      if (t.type === 'color') return;
+      state.kind = inputs.kind.value as State['kind'];
+      state.transition = inputs.transition.value as State['transition'];
+      state.angle = Number(inputs.angle.value);
+      state.size = Number(inputs.size.value);
+      state.tilt = Number(inputs.tilt.value);
+      state.strength = Number(inputs.strength.value);
+      state.fade = Number(inputs.fade.value);
+      state.ink = inputs.ink.value as State['ink'];
+      state.blend = inputs.blend.value as State['blend'];
+      render();
+    });
+    $<HTMLButtonElement>('[data-reverse]').addEventListener('click', () => {
+      state.stops.reverse();
+      update();
+    });
+
+    // The CSS is collapsed by default: most people just want to copy it.
+    const toggleCss = $<HTMLButtonElement>('[data-toggle-css]');
+    const pre = $<HTMLElement>('#tg-css');
+    const showCss = (show: boolean) => {
+      pre.hidden = !show;
+      toggleCss.setAttribute('aria-expanded', String(show));
+    };
+    toggleCss.addEventListener('click', () => showCss(pre.hidden !== false));
+
+    const copy = $<HTMLButtonElement>('[data-copy]');
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(cssEl.textContent ?? '');
+        copy.textContent = 'copied';
+      } catch {
+        // No clipboard access: open the CSS so it can be selected by hand.
+        showCss(true);
+        copy.textContent = 'select and copy';
+      }
+      setTimeout(() => (copy.textContent = 'copy'), 1500);
+    });
+
+    syncControls();
+    update();
+  }
+</script>
