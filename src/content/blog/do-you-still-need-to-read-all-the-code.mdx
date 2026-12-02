@@ -1,0 +1,144 @@
+---
+title: Do you still need to read all the code?
+description: Agents write more code than anyone can read line by line, and one-shot AI reviews only see the diff. Review was never about reading the code. How to use AI to understand a change, then ask it the questions only you know to ask.
+pubDate: 2026-12-02
+tags: [ai, code review, claude code]
+---
+
+import SeriesNav from '../../components/SeriesNav.astro';
+import MapThenAsk from '../../components/ai/MapThenAsk.astro';
+import Checklist from '../../components/Checklist.astro';
+import { AI_SERIES } from '../../lib/series';
+
+An agent can open a pull request with twelve files and a thousand lines in the time it takes you to read the
+description. It can open five of them before lunch. Reviewing used to take less time than writing. Now it takes far
+more, and the gap grows every time the agents get faster.
+
+So here's the question everyone is asking: do you still need to read all of it?
+
+I think it's the wrong question. Review was never about reading the code.
+
+<SeriesNav series={AI_SERIES} current="do-you-still-need-to-read-all-the-code" />
+
+## What review is for
+
+When you review a pull request, you're trying to answer a few things:
+
+- **What change do we want to make, and why?** Is this the right change, or a well-written version of the wrong
+  one?
+- **Does it work?** Not "do the tests pass", but does it do the thing, including the cases nobody wrote a test for?
+- **Does it meet our bar?** Does it fit how we build things, or is it a patch that works today and gets in the way
+  tomorrow?
+
+Reading every line was just how we used to get there. It was slow, but when people wrote the code at roughly the
+speed you could read it, it worked well enough. It doesn't scale to agents, and skimming a thousand lines gives you
+the feeling of having reviewed without any of the answers.
+
+## Why one-shot AI reviews don't get you there
+
+The obvious fix is to let AI do the reading. Run `/code-review` in Claude Code, or add a bot like
+[CodeRabbit](https://www.coderabbit.ai) to the repo, and every pull request gets a list of comments.
+
+Those comments are often right. They catch the null check, the missing label, the function that's grown too long.
+But they review the *diff*, not the *change*. The bot doesn't know what you're trying to do or why, so it can tell
+you whether the code is reasonable, but not whether it's the change you wanted. It answers questions nobody asked
+and skips the one that matters, because nobody told it which one that is.
+
+That part is yours. You know what the product is meant to do, how the system fits together, and where it has
+broken before. The trick is getting AI to do the reading, so you have time for the thinking.
+
+## Map first
+
+In the [first post](/blog/show-dont-prompt/) of this series I wrote about showing a change instead of describing
+it: a diagram of what happens before and after, a walkthrough of the code in the order it makes sense, an
+interactive artifact. Those make a review fast, because you understand the change before you read any of it.
+
+Most pull requests, especially agent-written ones, don't come with any of that. But you don't have to wait for the
+author. Ask the AI to make one for you.
+
+I don't have a template for this. I ask for it when I need it, and what I ask for depends on the change:
+
+- **Sometimes nothing.** A small fix or an obvious change doesn't need a map. The diff is the map.
+- **A diagram of the code**, for very technical changes: which modules talk to which, where the data goes, what
+  moved, before and after. Nothing a user would ever see changes, so there's no point drawing screens.
+- **The user flow**, for product changes: what someone clicks through today, what they'll click through after, and
+  which steps are new or gone.
+
+Whatever shape it takes, it should start from the intent: what the change is for, in a sentence or two, taken from
+the issue or the spec, not from what the code happens to do. A fixed format would get in the way. The point is to
+see the change the way that makes it easiest to understand, and that's different every time.
+
+A picture is also something you can check. You can look at a before/after diagram and know in seconds whether it
+matches what you expected. You can't do that with thirty review comments. It's still the AI's reading of the code,
+though, so spot-check it against the diff before you trust it.
+
+## Then ask the right questions
+
+Once you have the shape of the change in your head, you know where to look. The map shows where something moved:
+ownership, a contract, the order things happen in. That's where things break, and that's where the questions come
+from.
+
+Then ask the AI those questions, one at a time. A narrow question makes it trace the actual code paths instead of
+pattern-matching for nits, and a good answer points at the lines, so you know which code to read yourself.
+
+<MapThenAsk>
+  An example pull request, not a real one. The same change, reviewed by a bot and by someone who asked the AI to
+  draw it first. Every comment the bot left is fair. It just doesn't know what the change is for.
+</MapThenAsk>
+
+The questions above don't need any special skill. They need someone who knows the change is about ownership, and
+that "who owns this?" has answers in more than one place.
+
+This happened to me more than once on [Flex](/projects/ceros-flex/). I'd been building it since day one, so I
+knew far more about how it fits together, and where its edge cases hide, than any model reading it fresh. Pull
+requests would go through a few rounds of AI self-review and come out clean. Then a map of the change, and a couple
+of questions only someone with that history would think to ask, turned up problems none of those rounds had found.
+The AI had read every line. It just didn't know what to ask.
+
+## Then see it run, and hold it to your bar
+
+Understanding the change is most of the review, but not all of it.
+
+**See it run.** Click through it in a review environment, try the edge cases the map pointed at. AI is good at the
+tedious part here too: seeding test data, setting up the awkward state (the user in two teams, the template with no
+owner), recording a [walkthrough](/blog/show-dont-prompt/) of what it did so you can watch it in two minutes.
+
+**Hold it to your bar.** Ask the AI how the same problem is solved elsewhere in the codebase, and compare. Ask what
+the change adds that didn't exist before: a new pattern, a new dependency, a second way of doing something. Whether
+that's fine is your call. The AI can find the facts, but it doesn't know your team's taste unless someone wrote it
+down, which is what the [last post](/blog/give-the-ai-something-to-lean-on/) was about.
+
+## So, do you still need to read all the code?
+
+No. You need to understand all of the change. Read the lines that answer your questions, and the ones where a
+mistake would be expensive. Let the AI do the rest of the reading, and the one-shot review catch the small stuff.
+
+Before you approve a pull request:
+
+<Checklist
+  items={[
+    ['Do I know what change we want, and why?', 'From the issue or the spec, not from what the code happens to do.'],
+    ['Can I visualise the change?', 'If not, ask the AI to, as a diagram of the code or a user flow, whichever fits, and check it against the diff.'],
+    ['Did I ask about the edge cases?', 'Especially where the change shifts something: who owns the data, the shape of an API, the order things happen in.'],
+    ['Did I read the lines the answers pointed to?', 'The AI finds them. You decide if they’re right.'],
+    ['Did I see it run?', 'Including the awkward cases, not just the happy path.'],
+    ['Does it meet our bar?', 'Would you be happy to find this code here in a year?'],
+  ]}
+/>
+
+The questions are the part no bot can write for you, because they come from knowing what the change is for. Next
+time: getting more of that knowledge out of people's heads and into something the AI can read.
+
+## Further reading
+
+- **Addy Osmani, [The Code Nobody Reads](https://addyo.substack.com/p/the-code-nobody-reads)**: why line-by-line
+  review is going away, and the test he'd replace it with: can you explain what the change does, what it touches and
+  why it's safe to ship?
+- **Simon Willison, [Your job is to deliver code you have proven to work](https://simonwillison.net/2025/Dec/18/code-proven-to-work/)**:
+  the same problem from the author's side. A thousand-line patch isn't worth much until someone has seen it work.
+- **Google, [What to look for in a code review](https://google.github.io/eng-practices/review/reviewer/looking-for.html)**:
+  written long before agents, and it already puts the overall design of a change first.
+
+<div id="series">
+  <SeriesNav series={AI_SERIES} current="do-you-still-need-to-read-all-the-code" />
+</div>

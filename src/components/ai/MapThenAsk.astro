@@ -1,0 +1,309 @@
+---
+// One agent-written pull request, reviewed two ways. A one-shot AI review comments on the diff: every comment is
+// reasonable, and none is about what the change is for. The other way, the reviewer has the AI draw the change
+// first, then asks it the questions the drawing raises, and two of the answers are real bugs.
+// Without JavaScript both reviews read top to bottom. The script shows one at a time.
+
+interface Comment {
+  file: string;
+  level: 'nit' | 'suggestion';
+  text: string;
+}
+interface Lane {
+  label: string;
+  steps: { text: string; changed?: boolean }[];
+}
+interface Ask {
+  q: string;
+  a: string;
+  where: string;
+  result: 'bug' | 'ok';
+}
+
+const comments: Comment[] = [
+  { file: 'services/templates.ts', level: 'nit', text: '`shareTemplate` is 64 lines long. Consider splitting it into smaller functions.' },
+  { file: 'migrations/0042_shared_templates.sql', level: 'suggestion', text: 'Consider adding an index on `templates.team_id`, since it’s used in lookups.' },
+  { file: 'ui/ShareDialog.tsx', level: 'suggestion', text: 'The close button has no accessible label.' },
+  { file: 'lib/csv.ts', level: 'suggestion', text: 'Possible null dereference if `row.fields` is undefined.' },
+  { file: 'copy/en.json', level: 'nit', text: 'Inconsistent capitalisation: “Share Template” and “Share template”.' },
+  { file: 'tests/templates.test.ts', level: 'nit', text: 'Test names could be more descriptive.' },
+];
+
+const intent = 'Export templates belong to the team, not the person who made them, so they stay when that person leaves.';
+const lanes: Lane[] = [
+  { label: 'Before', steps: [{ text: 'User' }, { text: 'owns template' }, { text: 'export' }] },
+  { label: 'After', steps: [{ text: 'Team', changed: true }, { text: 'owns template', changed: true }, { text: 'any member exports' }] },
+];
+const touches = [
+  ['schema', 'templates move from user_id to team_id, with a backfill'],
+  ['public API', 'GET /templates now returns the team’s templates'],
+  ['background', 'exports and the nightly cleanup job read templates'],
+];
+
+const asks: Ask[] = [
+  {
+    q: 'Ownership moved from the user to the team. What still assumes a template belongs to a user?',
+    a: 'Two places. The cleanup job deletes templates by created_by when someone leaves a team, so shared templates disappear with their author. And only created_by can edit a template, so nobody can fix it once they’ve gone.',
+    where: 'jobs/cleanup-templates.ts:18 · api/permissions.ts:41',
+    result: 'bug',
+  },
+  {
+    q: 'The backfill gives every template a team. What about users in no team, or in several?',
+    a: 'Users in no team are skipped, so their templates end up with no team and nobody can see them: 312 rows on the staging snapshot. Users in several teams get the team with the lowest id.',
+    where: 'migrations/0042_shared_templates.sql:12',
+    result: 'bug',
+  },
+  {
+    q: 'Exports run in the background. What if someone edits the template halfway through one?',
+    a: 'The export job loads the template once when it starts, so it finishes with the old version. That matches the spec: an export uses the template as it was when it started.',
+    where: 'jobs/export.ts:57 · specs/export-templates.md',
+    result: 'ok',
+  },
+];
+---
+
+<figure class="mta" data-mta>
+  <div class="bar">
+    <span class="title"><span class="num">#517</span> Let teams share export templates</span>
+    <span class="diffstat">12 files <span class="add">+1,175</span> <span class="del">−206</span></span>
+  </div>
+
+  <div class="modes" role="group" aria-label="Choose how to review the pull request">
+    <button type="button" data-mode="bot" aria-pressed="true">One-shot AI review</button>
+    <button type="button" data-mode="map" aria-pressed="false">Map first, then ask</button>
+  </div>
+
+  <section class="view active" data-view="bot" aria-label="A one-shot AI review">
+    <h3 class="view-title">One-shot AI review</h3>
+    <ol class="comments">
+      {comments.map((c) => (
+        <li>
+          <span class:list={['level', c.level]}>{c.level}</span>
+          <code class="file">{c.file}</code>
+          <span class="text" set:html={c.text.replace(/`([^`]+)`/g, '<code>$1</code>')} />
+        </li>
+      ))}
+    </ol>
+    <dl class="stats">
+      <div><dt>Comments</dt><dd>{comments.length}, all reasonable</dd></div>
+      <div><dt>About what the PR is for</dt><dd class="bad">0</dd></div>
+      <div><dt>Two weeks later</dt><dd class="bad">a team’s templates vanish</dd></div>
+    </dl>
+  </section>
+
+  <section class="view" data-view="map" aria-label="Map first, then ask">
+    <h3 class="view-title">Map first, then ask</h3>
+    <p class="step-title"><span class="n">1</span> Ask the AI to draw the change</p>
+    <div class="map">
+      <p class="intent"><span class="k">Intent</span> {intent}</p>
+      <div class="flow">
+        {lanes.map((lane) => (
+          <p class="lane">
+            <span class="lane-label">{lane.label}</span>
+            {lane.steps.map((s, i) => (
+              <>
+                {i > 0 && <span class="arrow" aria-label="then">→</span>}
+                <span class:list={['node', { changed: s.changed }]}>{s.text}</span>
+              </>
+            ))}
+          </p>
+        ))}
+      </div>
+      <ul class="touches">
+        {touches.map(([k, v]) => (
+          <li><span class="k">{k}</span> {v}</li>
+        ))}
+      </ul>
+    </div>
+
+    <p class="step-title"><span class="n">2</span> Ask it what the map makes you wonder about</p>
+    <ol class="asks">
+      {asks.map((x) => (
+        <li class={x.result}>
+          <p class="q">{x.q}</p>
+          <p class="a"><span class="mark" aria-hidden="true">{x.result === 'bug' ? '✕' : '✓'}</span> {x.a}</p>
+          <code class="file">{x.where}</code>
+        </li>
+      ))}
+    </ol>
+    <dl class="stats">
+      <div><dt>Questions</dt><dd>3, about 20 minutes</dd></div>
+      <div><dt>About what the PR is for</dt><dd class="good">all 3</dd></div>
+      <div><dt>Found before merge</dt><dd class="good">2 real bugs</dd></div>
+    </dl>
+  </section>
+
+  <figcaption><slot /></figcaption>
+</figure>
+
+<style>
+  .mta {
+    --w: min(50rem, 100vw - 2.5rem);
+    width: var(--w);
+    margin: 2.25rem calc((100% - var(--w)) / 2);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: var(--surface);
+    font-size: 0.9rem;
+    overflow: hidden;
+  }
+  /* Paths and identifiers, not inline code: drop the site's code pill so the lists stay quiet. */
+  .mta code { padding: 0; border: 0; background: none; font-size: 0.8rem; }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .title { font-weight: 600; }
+  .num { color: var(--muted); font-weight: 400; margin-right: 0.2rem; }
+  .diffstat { color: var(--muted); font-size: 0.85rem; }
+  .add, .del { font-family: var(--font-mono); font-size: 0.8rem; }
+  .add { color: var(--success); }
+  .del { color: var(--danger); }
+
+  /* The toggle only does something once the script runs. */
+  .modes { display: none; gap: 0.4rem; padding: 0.7rem 1rem 0; }
+  .mta.js .modes { display: flex; flex-wrap: wrap; }
+  button {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.75rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out), background-color 150ms, border-color 150ms;
+  }
+  button:hover { background: var(--border); }
+  button:active { transform: scale(0.96); }
+  button[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+  }
+
+  .view { padding: 0.8rem 1rem 0; }
+  .view + .view { border-top: 1px solid var(--border); }
+  .mta.js .view + .view { border-top: 0; }
+  .mta.js .view:not(.active) { display: none; }
+  .mta.js .view.active { animation: arrive 260ms var(--ease-out); }
+  .view-title { margin: 0 0 0.6rem; font-size: 0.95rem; }
+  .mta.js .view-title { display: none; }
+
+  .comments, .asks, .touches { list-style: none; margin: 0; padding: 0; }
+  .comments li {
+    display: grid;
+    grid-template-columns: 5.5rem 1fr;
+    gap: 0.1rem 0.75rem;
+    padding: 0.45rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .comments li:last-child { border-bottom: 0; }
+  .level {
+    grid-row: span 2;
+    align-self: start;
+    justify-self: start;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-size: 0.72rem;
+  }
+  .file { color: var(--muted); }
+  .text { line-height: 1.45; }
+
+  .step-title { display: flex; align-items: center; gap: 0.5rem; margin: 0.2rem 0 0.5rem; font-weight: 600; }
+  .step-title:not(:first-of-type) { margin-top: 1.1rem; }
+  .n {
+    display: grid;
+    place-items: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--surface);
+    font-size: 0.75rem;
+  }
+
+  .map {
+    display: grid;
+    gap: 0.7rem;
+    padding: 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+  }
+  .k {
+    margin-right: 0.35rem;
+    color: var(--muted);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .intent { margin: 0; line-height: 1.45; }
+  .flow { display: grid; gap: 0.45rem; font-size: 0.85rem; }
+  .lane { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin: 0; }
+  .lane-label { width: 3.4rem; color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .node { padding: 0.2rem 0.55rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); white-space: nowrap; }
+  .node.changed {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+    font-weight: 600;
+  }
+  .arrow { color: var(--muted); }
+  .touches { display: grid; gap: 0.25rem; font-size: 0.85rem; }
+
+  .asks { display: grid; gap: 0.7rem; }
+  .asks li { padding: 0.65rem 0.8rem; border: 1px solid var(--border); border-radius: 8px; border-left: 3px solid var(--c); }
+  .asks .bug { --c: var(--danger); }
+  .asks .ok { --c: var(--success); }
+  .asks p { margin: 0 0 0.35rem; line-height: 1.45; }
+  .q { font-weight: 600; }
+  .mark { color: var(--c); font-weight: 700; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.5rem 1rem;
+    margin: 0.9rem -1rem 0;
+    padding: 0.7rem 1rem;
+    border-top: 1px solid var(--border);
+  }
+  .stats dt { color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  .stats dd { margin: 0.1rem 0 0; font-weight: 600; }
+  .stats .bad { color: var(--danger); }
+  .stats .good { color: var(--success); }
+
+  figcaption { padding: 0.7rem 1rem 0.9rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem; }
+  figcaption:empty { display: none; }
+
+  @media (max-width: 38rem) {
+    .comments li { grid-template-columns: 1fr; }
+    .level { grid-row: auto; }
+    .lane-label { width: 100%; }
+    .stats { grid-template-columns: 1fr; }
+  }
+
+  @keyframes arrive { from { opacity: 0; translate: 0 0.3rem; } }
+  @media (prefers-reduced-motion: reduce) {
+    .mta * { animation: none !important; }
+  }
+</style>
+
+<script>
+  for (const root of document.querySelectorAll<HTMLElement>('[data-mta]')) {
+    root.classList.add('js');
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-mode]')];
+    const views = [...root.querySelectorAll<HTMLElement>('[data-view]')];
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        for (const o of buttons) o.setAttribute('aria-pressed', String(o === b));
+        for (const v of views) v.classList.toggle('active', v.dataset.view === b.dataset.mode);
+      });
+    }
+  }
+</script>
