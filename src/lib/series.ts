@@ -17,5 +17,6 @@ export const AI_SERIES = {
   parts: [
     { slug: 'show-dont-prompt', title: "Show, don't prompt" },
     { slug: 'give-the-ai-something-to-lean-on', title: 'Give the AI something to lean on' },
+    { slug: 'do-you-still-need-to-read-all-the-code', title: 'Do you still need to read all the code?' },
   ],
 };
