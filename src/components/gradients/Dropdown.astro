@@ -1,0 +1,142 @@
+---
+// A button that opens a grid of options (role=listbox), each with a small preview icon.
+// The maker's script drives it: it paints the icons ([data-option-icon], [data-trigger-icon]),
+// fills in the selected name and handles mouse and keyboard. See listbox() in TexturedGradientMaker.
+interface Props {
+  name: string;
+  label: string;
+  options: { value: string; label: string }[];
+  /** Open the menu from the right edge, for dropdowns in a right-hand column. */
+  align?: 'start' | 'end';
+  [attr: string]: unknown;
+}
+const { name, label, options, align = 'start', ...rest } = Astro.props;
+const id = `tg-${name}`;
+---
+
+<div class="dropdown" data-dropdown={name} data-align={align} {...rest}>
+  <div class="label-row">
+    <span class="dropdown-label" id={`${id}-label`}>{label}</span>
+    <slot name="actions" />
+  </div>
+  <button
+    type="button"
+    class="trigger"
+    aria-haspopup="listbox"
+    aria-expanded="false"
+    aria-labelledby={`${id}-label ${id}-name`}
+    data-trigger
+  >
+    <span class="icon" data-trigger-icon><span></span></span>
+    <span id={`${id}-name`} class="name" data-name>{options[0].label}</span>
+    <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
+  </button>
+  <ul class="menu" role="listbox" aria-labelledby={`${id}-label`} tabindex="-1" hidden data-menu>
+    {
+      options.map((o) => (
+        <li role="option" id={`${id}-${o.value}`} data-value={o.value} aria-selected="false">
+          <span class="icon" data-option-icon={o.value}>
+            <span />
+          </span>
+          {o.label}
+        </li>
+      ))
+    }
+  </ul>
+</div>
+
+<style>
+  .dropdown { position: relative; min-width: 0; }
+  .dropdown[hidden] { display: none; }
+  .label-row { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.35rem; }
+  .dropdown-label { font-weight: 600; }
+
+  .trigger {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    width: 100%;
+    padding: 0.3rem 0.6rem 0.3rem 0.3rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 150ms, transform 120ms var(--ease-out);
+  }
+  .trigger:hover { border-color: color-mix(in oklab, var(--border), var(--fg) 25%); }
+  .trigger:active { transform: scale(0.99); }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Set by the script, so outside Astro's scoping. */
+  .name :global(.edited) { color: var(--muted); font-size: 0.8rem; }
+  .chevron {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: transform 200ms var(--ease-out);
+  }
+  .trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+
+  .icon {
+    position: relative;
+    flex: none;
+    width: 1.9rem;
+    height: 1.9rem;
+    border-radius: 6px;
+    overflow: hidden;
+    isolation: isolate;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+  .icon > :global(span) { position: absolute; inset: 0; }
+
+  .menu {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + 0.35rem);
+    left: 0;
+    /* At least as wide as the button, wider if the option names need it. */
+    min-width: max(100%, 11.5rem);
+    right: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: 0.15rem;
+    max-height: min(22rem, 60vh);
+    overflow: auto;
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.3);
+    transform-origin: top center;
+    animation: menu-in 160ms var(--ease-out);
+  }
+  [data-align='end'] > .menu { left: auto; }
+  .menu[hidden] { display: none; }
+  .menu:focus { outline: none; }
+  .menu li {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.3rem;
+    border-radius: 7px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .menu li.active { background: var(--code-bg); }
+  .menu li[aria-selected='true'] { color: var(--accent); font-weight: 600; }
+  @keyframes menu-in {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .menu { animation: none; }
+  }
+</style>
