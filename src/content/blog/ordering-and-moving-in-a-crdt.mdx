@@ -1,0 +1,315 @@
+---
+title: Ordering and moving things in a CRDT
+description: Most list CRDTs can insert and delete but not move, so two people dragging the same item can leave you with two copies. How fractional indexing fixes that, the edge cases it brings, what it costs to observe, and how the same idea stretches to trees.
+pubDate: 2026-12-11
+tags: [sync engines, crdt, collaboration, data modelling]
+draft: true
+---
+
+import ReorderPlayground from '../../components/sync/ReorderPlayground.astro';
+import SeriesNav from '../../components/SeriesNav.astro';
+import Checklist from '../../components/Checklist.astro';
+
+Dragging a card to the top of a list seems like the simplest edit there is. At least if you think about one person
+moving an item in a list to a new position. Put two people reordering, adding and deleting items in the same list,
+and it becomes one of the harder problems in this series.
+
+[Part three](/blog/migrating-with-stale-clients/) ended with the question: two people drag the same item to
+different places at the same time. Where does it end up? Most people would accept either answer. The one answer
+nobody accepts is "both", and that's exactly what you get if you build moving from the operations most list CRDTs
+give you.
+
+<SeriesNav current="ordering-and-moving-in-a-crdt" />
+
+## Why "delete and re-insert" duplicates things
+
+A list CRDT, like `Y.Array` in Yjs or a list in Automerge, doesn't store "item at index 3". Every element gets a
+unique id when it's inserted, and remembers the element it was inserted after. Indexes are worked out when you
+read the list. That's what lets two people insert at the same time without stepping on each other: "after
+*Build*" still means the same thing on every copy, however many items have been inserted elsewhere.
+
+What these lists give you is insert and delete. `Y.Array` has no move. So a move becomes two operations: delete the
+element, then insert a copy of it at the new position. On one client, that looks exactly like a move.
+
+Now two people do it at once. Alice drags *Test* to the top; Bob drags it to the bottom. Both delete the same element,
+and deleting something twice is fine. But each of them also inserts a *new* element, with a new id. The merge has
+no reason to think those two inserts are the same thing, so it keeps both:
+
+<ReorderPlayground mode="naive">
+  The small grey text on each card is its element id: a Lamport clock and who inserted it, or `s` for the starting
+  list. Press **Both move Test** and watch the server end up with two copies, each with its own id. Then try
+  **Move + tick**: Alice moves *Test* while Bob ticks it off. Bob's tick lands on the element Alice just deleted, so
+  nobody ever sees it. Drag the cards yourself too, or focus one and press Alt and an arrow key.
+</ReorderPlayground>
+
+The second scenario is the quieter bug. It doesn't need two moves, just a move and *any* edit to the same item. The
+copy is a new element, and an edit addressed to the old one lands on a tombstone. Evan Wallace makes the same point
+in [How Figma's multiplayer technology works](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/):
+reparenting by deleting and recreating would drop edits other people make to the object at the same time.
+
+You can't fix this with a normaliser that removes duplicates after the fact, either. The two copies have different
+ids, maybe different contents, and anything else in the document that points at the old id now points at a
+tombstone.
+
+So moving needs to be its own operation, one that changes *where* an item is without changing *what* it is.
+
+## Fractional indexing
+
+Figma's answer, from [Realtime editing of ordered sequences](https://www.figma.com/blog/realtime-editing-of-ordered-sequences/)
+(2017), is to stop storing order in a list at all. Each item stores its own position, a number between 0 and 1,
+and the list is just the items sorted by it. To put an item between two others, give it a position between theirs.
+
+That turns a move into an ordinary write to one field. The item keeps its id, its contents and everything that
+points at it. If two people move it at once, they write to the same field, and the same last-write-wins rule that
+merges any other field picks one of them. The item ends up in one place, and it's the same place on every copy.
+
+There's always a number between two others, but floating point runs out of them fast: after about 50 inserts at the
+same spot, two doubles have nothing left between them. So the positions are strings, read as the digits after "0.",
+compared as plain strings. Figma uses base 95, every printable ASCII character. Here's the whole idea in base 36:
+
+```ts
+const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+/** A key between a and b. '' is the start of the list, null is the end. */
+function between(a: string, b: string | null): string {
+  if (b !== null) {
+    // Copy the prefix they share, then find room after it.
+    let n = 0;
+    while ((a[n] ?? '0') === b[n]) n++;
+    if (n > 0) return b.slice(0, n) + between(a.slice(n), b.slice(n));
+  }
+  const lo = a ? DIGITS.indexOf(a[0]) : 0;
+  const hi = b !== null ? DIGITS.indexOf(b[0]) : DIGITS.length;
+  if (hi - lo > 1) return DIGITS[Math.round((lo + hi) / 2)];
+  if (b !== null && b.length > 1) return b.slice(0, 1);
+  return DIGITS[lo] + between(a.slice(1), null);
+}
+
+between('5', 'a'); // '8'
+between('', '5');  // '3'
+between('8', '9'); // '8i'
+```
+
+You don't need to write this yourself. [`fractional-indexing`](https://github.com/rocicorp/fractional-indexing),
+based on David Greenspan's implementation, is the version most JavaScript projects use. It adds an integer part
+so keys at the ends of a list stay short. The point of seeing it is that there's nothing magic in it: a key is a string, and there's always
+another string between two different ones.
+
+Here's the same list, stored that way. Each card is a record with a `pos` and a `done` flag, each its own
+last-write-wins field:
+
+<ReorderPlayground mode="fractional">
+  The grey text is now each card's key. **Both move Test** writes two different keys to the same field, and the
+  newer write wins, so *Test* ends up at the bottom for everyone, once. **Move + tick** writes two different fields,
+  so both survive. Leave **Both add after Design** for the next section.
+</ReorderPlayground>
+
+That's the trade: one person's move is thrown away. As in [part two](/blog/conflict-free-is-not-correct/), that's
+fine when the two edits can't both be true. An item can only be in one place.
+
+## The edge cases
+
+### Two clients pick the same key
+
+`between` is deterministic, which is usually what you want. Here it isn't. If Alice and Bob both insert after
+*Design* at the same time, they both ask for a key between `5` and `a`, and both get `8`. Press **Both add after
+Design** in the demo above.
+
+The list still converges, because every copy breaks the tie the same way (by id). The trouble comes next: there's no
+key between `8` and `8`, so nobody can ever put anything between those two cards. Moves "between" them land after
+both.
+
+Figma's server fixes this up: it's the authority, so when two inserts arrive with the same position, it gives the
+second one a new one. Without a server in charge, make the keys unique when you generate them:
+
+- **Add the client's id** to the end of every key. Two clients can then never produce the same key. Turn on **add
+  client id to keys** in the demo and press **Both add after Design** again: Alice gets `8a`, Bob gets `8b`.
+- **Add some randomness** ("jitter"), so a collision becomes very unlikely rather than impossible.
+  [`fractional-indexing-jittered`](https://github.com/TMeerhof/fractional-indexing-jittered) does this, and Loro's
+  tree takes a jitter setting for the same reason.
+
+Either way, keep the tie-break by id when sorting. It costs nothing, and it's what keeps copies agreeing when a
+collision gets through anyway.
+
+### Keys grow
+
+Every insert at the same spot narrows the gap, and eventually the key needs another character. With the `between`
+above, moving one card after another to the top of a list goes `3`, `2`, `1`, `0i`, `09`, `05`, `03`, `02`, `01`,
+`00i`, `009`, `005`. Roughly one character for every few inserts at the same spot. Appending to the end grows the
+same way.
+
+Figma's post argues this doesn't matter in practice, and it mostly doesn't. Keys grow with what people do, not with
+the size of the document, and nobody drags hundreds of items to exactly the same spot. A bigger alphabet helps
+too: base 62 or 95 gets more room out of each character than base 36.
+
+The textbook fix is **rebalancing**: every so often, rewrite every key in the list so they're short and evenly
+spaced. In a CRDT that's riskier than it sounds. Rebalancing is a write to every item. A move made at the same time
+picked its key from the *old* neighbours' keys, so after the merge it can land somewhere nobody chose. If you do it at
+all, do it rarely, on the server, and only when nobody else has the list open.
+
+### Interleaving
+
+If Alice adds three items after *Design* while offline, and Bob does the same, fractional keys can mix their items
+together: Alice's first, Bob's first, Alice's second, and so on. Each of them picked keys between the same two
+neighbours, and nothing ties Alice's three together.
+
+For a list of layers or cards, that's usually fine, and Figma decided it was. For text it's not: interleaving two
+people's sentences character by character produces nonsense. That's why text CRDTs don't use fractional indexing.
+Algorithms like [Fugue](https://arxiv.org/abs/2305.00583) are built specifically to keep each person's run of inserts
+together. Use fractional keys for things people *arrange*, and a text or list CRDT for things people *type*.
+
+## What it costs to observe
+
+There's one place where a list CRDT is the easier choice: watching it change. A `Y.Array` tells you what changed
+*by index*: three items deleted at 2, one inserted at 0. That maps straight onto the UI.
+
+Fractional keys in a map tell you which *field* changed: *Test*'s `pos` is now `3`. To find out where that is, you
+have to compare it with every other key under the same parent. The simplest version sorts the whole list again on
+every change:
+
+```ts
+// O(n log n) on every change, for every list that's displayed.
+const children = [...items.values()].filter((i) => i.parent === id).sort(byPos);
+```
+
+In practice, that's usually fine. JavaScript sorts a few hundred items in well under a millisecond, and each parent
+only has so many children. On Flex, even on big designs, sorting hasn't mattered much: we sort, and cache a bit.
+Measure before you optimise this. If it does show up in a profile, say with very long lists and a remote drag that
+sends a dozen updates a second, this is what helps:
+
+- **Keep a sorted array per parent**, and update it in place. When a key changes, remove the item from where it
+  was and binary-search where it goes now. That's O(log n) to find, and you get back the old and new indexes,
+  which is exactly the move your UI wants.
+- **Batch by transaction.** One remote update can move many items. Collect every changed item first, then update
+  each affected parent's list once.
+- **Only touch the parents that changed.** Index the children by parent id, so a move doesn't make you look at
+  the whole document.
+
+```ts
+function reposition(list: Item[], item: Item, oldPos: string) {
+  list.splice(indexOf(list, oldPos, item.id), 1);
+  const to = insertionPoint(list, item.pos, item.id); // binary search on (pos, id)
+  list.splice(to, 0, item);
+  return to;
+}
+```
+
+## Trees
+
+Most interesting documents aren't lists. Layers in a design tool, blocks in a page, files in folders, the DOM: they're
+trees, and things move between parents as well as within them.
+
+The list lesson carries over directly. Don't store a parent's children as an array of ids, because moving a node to
+another parent is then a delete from one array and an insert into another. Two people moving the same node to
+different parents leave it in both. Instead, every node stores its own parent *and* its key, in one field:
+
+```ts
+node.set('parent', { id: 'frame-2', pos: 'k' });
+```
+
+One field matters. Figma's post makes the point that a key only means something under the parent it was chosen
+for. Store `parent` and `pos` separately and two concurrent moves can merge into Alice's parent with Bob's key, a
+position picked from the wrong list of siblings. Written together, the node always lands in one place that
+someone actually chose.
+
+### Moving a node into its own child
+
+Trees bring one problem lists don't have. Alice moves folder *A* into folder *B*. At the same time, Bob moves *B* into
+*A*. Each move is fine on its own. Merged, *A*'s parent is *B* and *B*'s parent is *A*: a cycle, cut off from the
+root, and gone from every view of the document.
+
+No client can prevent this, because neither client did anything wrong. It only exists after the merge. So someone
+has to resolve it after the fact, and every copy has to resolve it the same way:
+
+- **The server refuses it.** Figma's server rejects any parent change that would make a cycle. Until the
+  rejection arrives, a client can briefly see one; Figma lets those nodes vanish for that moment rather than guess.
+- **Every reader resolves it.** With a CRDT and no authority, each copy has to read the tree through the same
+  deterministic rule. Martin Kleppmann and others describe one in [A highly-available move operation for replicated
+  trees](https://martin.kleppmann.com/2021/10/07/crdt-tree-move-operation.html): apply moves in timestamp order, and
+  skip any move that would make a node its own ancestor. That needs the history of moves, not just the current
+  parent of each node, which is why it's usually a library's job.
+- **Repair it, like part two.** Read through a rule that breaks cycles, and have the server write the fix back so
+  it doesn't stay a read-time patch forever.
+
+A read-side rule can be small, as long as it's the same everywhere. For example, walk up from each node, and if you
+come back to where you started, treat the node with the lowest id in the cycle as if it were at the root:
+
+```ts
+function parentOf(id: string, nodes: Map<string, Node>): string | null {
+  const seen = [id];
+  for (let p = nodes.get(id)?.parent.id; p; p = nodes.get(p)?.parent.id) {
+    if (p === id) return id === [...seen].sort()[0] ? null : nodes.get(id)!.parent.id;
+    if (seen.includes(p)) break; // a cycle further up, not through this node: its own members deal with it
+    seen.push(p);
+  }
+  return nodes.get(id)?.parent.id ?? null;
+}
+```
+
+The same goes for a node whose parent was deleted while someone moved it in. Its `parent` points at nothing. Pick
+a rule (move it to the root, or delete it with its parent), and apply it everywhere.
+
+## How we modelled the DOM for Flex
+
+Flex is a visual editor, so its document is an HTML tree, and moving elements around it is most of what people do.
+We went through three models before landing on this one. Arron Woods wrote up the whole story in
+[Representing HTML in Yjs](https://www.arronwoods.com/blog/2025/03-html-schema-for-yjs), and it's worth reading in
+full. In short:
+
+1. **Yjs's XML types** (`Y.XmlElement`, `Y.XmlFragment`) look made for a DOM, but they're lists underneath. Moving
+   an element recreates it, which leaves tombstones behind and can lose attribute changes someone else made at the
+   same time: the **Move + tick** bug from the first demo.
+2. **A map of elements, plus a separate map from each parent to an array of child ids.** This broke when one person
+   deleted a parent while another reordered its children: the arrays kept ids of elements that no longer existed.
+   The lesson Arron draws is the one from the tree section: where a node is, and in what order, have to be stored in
+   one place.
+3. **A flat map of elements, each with `parent: { id, index }`**, where `index` is a fractional key from
+   `fractional-indexing-jittered`. A move writes both at once, concurrent reorders merge cleanly, and there are no
+   child arrays to fall out of step.
+
+## Or use a library that has move built in
+
+If you're picking a CRDT library now, rather than living with one, check whether it can move things before you
+build fractional indexing on top of it.
+
+[Loro](https://loro.dev) has both:
+
+- **`MovableList`** adds move and set operations to a list. Moving uses the approach from Kleppmann's
+  [Moving elements in list CRDTs](https://martin.kleppmann.com/2020/04/27/papoc-list-move.html): each element's
+  position is itself a last-write-wins value, so concurrent moves of the same element pick one winner. Loro's docs
+  are upfront about the price: compared with its plain `List`, it's around 80% slower to encode and decode and uses
+  about 50% more memory.
+- **`LoroTree`** is a movable tree built on the replicated-tree paper above, so cycles are handled for you. Siblings
+  are ordered with fractional indexes, with jitter, and it offers `moveBefore` and `moveAfter`.
+
+That's real work you don't have to do. The trade-off is the usual one from [part one](/blog/before-you-build-a-sync-engine/):
+switching libraries is a big decision, and if you're already on Yjs, a field with a fractional key gets you most of
+the way.
+
+## Before you ship reordering
+
+<Checklist
+  items={[
+    ['Can two people move the same item at the same time?', 'If move is delete + insert, you’ll get duplicates. Make it one write.'],
+    ['Does moving keep the item’s id?', 'If not, edits made to it at the same time get lost, and references break.'],
+    ['Are your keys unique?', 'Add the client id or some jitter, and still tie-break by id when sorting.'],
+    ['Are you storing parent and position together?', 'One field, written at once.'],
+    ['What happens to a cycle, or a node whose parent was deleted?', 'Pick a deterministic rule, and apply it on the server and on read.'],
+    ['How do you turn a changed key into an index?', 'Sorting each parent’s children is usually fast enough. If a profile says otherwise, keep them sorted and update them in place.'],
+    ['Is it text?', 'Then you want a text CRDT, not fractional keys.'],
+  ]}
+/>
+
+<div id="series">
+  <SeriesNav current="ordering-and-moving-in-a-crdt" />
+</div>
+
+Further reading: Figma's [Realtime editing of ordered sequences](https://www.figma.com/blog/realtime-editing-of-ordered-sequences/)
+and [How Figma's multiplayer technology works](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/),
+Arron Woods' [Representing HTML in Yjs](https://www.arronwoods.com/blog/2025/03-html-schema-for-yjs), Martin
+Kleppmann's papers on [moving list elements](https://martin.kleppmann.com/2020/04/27/papoc-list-move.html) and
+[moving tree nodes](https://martin.kleppmann.com/2021/10/07/crdt-tree-move-operation.html), and Loro's
+[list](https://loro.dev/docs/tutorial/list) and [tree](https://loro.dev/docs/tutorial/tree) docs.
+
+Next up: undo and redo with other people in the room. Undo has to mean *your* last change, even when someone else's
+edits have landed on top of it.

@@ -1,0 +1,690 @@
+---
+// Two clients and a server reordering one to-do list, with every message drawn travelling over
+// the wire. How the list is stored and merged lives in ./reorder-engine.ts; this file is the
+// stage. It shares its look with <ClipPlayground>.
+import { SCENARIOS, type Mode } from './reorder-engine';
+
+interface Props {
+  mode: Mode;
+  title?: string;
+}
+
+const TITLES: Record<Mode, string> = {
+  naive: 'A list CRDT: move is delete + insert',
+  fractional: 'Fractional keys: move is one write',
+};
+const PEERS = [
+  { id: 'alice', name: 'Alice' },
+  { id: 'bob', name: 'Bob' },
+];
+const { mode, title = TITLES[mode] } = Astro.props;
+---
+
+<figure class="reorder" data-reorder={mode}>
+  <div class="bar">
+    <span class="title">{title}</span>
+    <div class="actions">
+      {Object.entries(SCENARIOS).map(([key, s]) => (
+        <button type="button" data-play={key}>▶ {s.label}</button>
+      ))}
+      <button type="button" data-reset>Reset</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <svg class="wires" aria-hidden="true">
+      {PEERS.map((p) => <path data-wire={p.id} />)}
+    </svg>
+    {PEERS.map((p) => (
+      <div class="peer" data-peer={p.id}>
+        <div class="peer-head">
+          <span class="name"><span class="swatch" />{p.name}</span>
+          <label class="toggle">
+            <input type="checkbox" checked data-online />
+            <span>online</span>
+          </label>
+        </div>
+        <ol class="list" data-list aria-label={`${p.name}'s list. Drag a card, or focus it and press Alt and an arrow key, to move it.`} />
+        <span class="queued" data-queued hidden />
+      </div>
+    ))}
+    <div class="server">
+      <div class="peer-head">
+        <span class="name">Server</span>
+        <span class="muted note">relays + stores</span>
+      </div>
+      <ol class="list readonly" data-list />
+      <ol class="log" data-log aria-live="polite" />
+    </div>
+  </div>
+
+  <div class="foot">
+    <label class="latency">
+      <span>Latency</span>
+      <input type="range" min="200" max="3000" step="100" value="1400" data-latency />
+      <output data-latency-out>1.4s</output>
+    </label>
+    {mode === 'fractional' && (
+      <label class="toggle">
+        <input type="checkbox" data-suffix />
+        <span>add client id to keys</span>
+      </label>
+    )}
+    <span class="status" data-status>In sync</span>
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<style>
+  .reorder {
+    --alice: var(--accent);
+    --bob: light-dark(#2459d6, #7aa7ff);
+    --line: light-dark(#d9d3ca, #3a3132);
+    --w: min(50rem, 100vw - 2.5rem);
+    width: var(--w);
+    margin: 2.25rem calc((100% - var(--w)) / 2);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: var(--surface);
+    font-size: 0.92rem;
+    overflow: hidden;
+  }
+
+  .bar, .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.7rem 1rem;
+  }
+  .bar { justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .foot { border-top: 1px solid var(--border); color: var(--muted); }
+  .title { font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+  button {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out), background-color 120ms;
+  }
+  button:hover { background: var(--border); }
+  button:active { transform: scale(0.96); }
+  button:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+  .stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas: 'alice bob' 'server server';
+    gap: 4.5rem 1rem;
+    padding: 1.25rem 1rem;
+  }
+  .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .wires path { fill: none; stroke: var(--line); stroke-width: 1.5; transition: opacity 250ms; }
+  .wires path.offline { stroke-dasharray: 4 6; opacity: 0.7; }
+
+  .peer, .server {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    padding: 0.6rem 0.7rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    transition: border-color 300ms, box-shadow 300ms;
+  }
+  .peer[data-peer='alice'] { grid-area: alice; --who: var(--alice); }
+  .peer[data-peer='bob'] { grid-area: bob; --who: var(--bob); }
+  .server { grid-area: server; justify-self: center; width: min(100%, 26rem); --who: var(--muted); }
+  .peer.offline { opacity: 0.85; border-style: dashed; }
+  .flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--flash) 18%, transparent); border-color: color-mix(in srgb, var(--flash) 60%, var(--border)); }
+
+  .peer-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; font-size: 0.85rem; }
+  .name { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; }
+  .swatch { width: 0.6rem; height: 0.6rem; border-radius: 99px; background: var(--who); }
+  .note { font-size: 0.8rem; }
+
+  .toggle { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--muted); cursor: pointer; }
+  .toggle input { accent-color: var(--accent); margin: 0; }
+
+  /* The list: one card per row, a fixed pitch so a drag can work out the target row from y. */
+  .list {
+    --pitch: 2.1rem;
+    position: relative;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.25rem;
+    touch-action: none;
+  }
+  .list :global(.card) {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    height: calc(var(--pitch) - 0.25rem);
+    padding: 0 0.5rem;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--c, var(--line));
+    border-radius: 5px;
+    background: var(--surface);
+    cursor: grab;
+    user-select: none;
+    outline: none;
+    transition: background-color 200ms, border-color 200ms, box-shadow 150ms;
+  }
+  .list :global(.card.alice) { --c: var(--alice); }
+  .list :global(.card.bob) { --c: var(--bob); }
+  .list :global(.card:focus-visible) { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--c, var(--accent)); }
+  .list :global(.card.dragging) {
+    cursor: grabbing;
+    background: color-mix(in srgb, var(--who) 14%, var(--surface));
+    border-color: var(--who);
+    box-shadow: 0 4px 12px rgb(0 0 0 / 0.12);
+    position: relative;
+    z-index: 2;
+  }
+  /* The same card twice, or two cards that can't be told apart by key. */
+  .list :global(.card.clash) {
+    --c: var(--danger);
+    border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+    background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--danger) 10%, transparent) 0 4px, transparent 4px 8px), var(--surface);
+  }
+  .list :global(.card.new) { animation: pop 320ms var(--ease-out); }
+  .list :global(.card input) { accent-color: var(--c, var(--accent)); margin: 0; cursor: pointer; }
+  .list :global(.card .tick) { width: 0.9rem; text-align: center; color: var(--muted); font-size: 0.8rem; }
+  .list :global(.card .label) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .list :global(.card.done .label) { text-decoration: line-through; color: var(--muted); }
+  .list :global(.card .meta) { font: 0.7rem/1 var(--font-mono); color: var(--muted); white-space: nowrap; }
+  .list :global(.card.clash .meta) { color: var(--danger); }
+  .readonly :global(.card) { cursor: default; }
+
+  .queued {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    translate: -50% 55%;
+    padding: 0.05rem 0.5rem;
+    border-radius: 99px;
+    background: var(--who);
+    color: var(--accent-fg);
+    font: 600 0.72rem/1.5 var(--font-mono);
+    white-space: nowrap;
+  }
+  .queued[hidden] { display: none; }
+
+  .log { list-style: none; margin: 0.5rem 0 0; padding: 0; font: 0.75rem/1.5 var(--font-mono); color: var(--muted); min-height: 4.5em; }
+  .log :global(li) { display: flex; gap: 0.4rem; align-items: baseline; white-space: nowrap; animation: fade-in 200ms var(--ease-out); }
+  .log :global(li span) { overflow: hidden; text-overflow: ellipsis; }
+  .log :global(li::before) { content: ''; flex: none; width: 0.45rem; height: 0.45rem; border-radius: 99px; background: var(--who); translate: 0 -0.05rem; }
+  .log :global(li.alice) { --who: var(--alice); }
+  .log :global(li.bob) { --who: var(--bob); }
+  .log :global(li.changed) { color: var(--fg); }
+
+  .latency { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .latency input { width: 7rem; accent-color: var(--accent); }
+  .latency output { font-family: var(--font-mono); min-width: 2.5rem; }
+  .status { margin-left: auto; font-weight: 600; }
+  .status.ok { color: var(--success); }
+  .status.bad { color: var(--danger); }
+
+  figcaption { padding: 0 1rem 0.9rem; color: var(--muted); font-size: 0.88rem; }
+  figcaption:empty { display: none; }
+
+  .stage :global(.pill) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    offset-rotate: 0deg;
+    offset-anchor: center;
+    padding: 0.1rem 0.5rem;
+    border-radius: 99px;
+    background: var(--who);
+    color: var(--accent-fg);
+    font: 600 0.72rem/1.5 var(--font-mono);
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.15);
+  }
+  .stage :global(.pill.alice) { --who: var(--alice); }
+  .stage :global(.pill.bob) { --who: var(--bob); }
+  .stage :global(.pill small) { font-size: inherit; font-weight: 400; opacity: 0.8; }
+
+  @keyframes pop { from { transform: scale(0.85); opacity: 0; } }
+  @keyframes fade-in { from { opacity: 0; } }
+
+  @media (max-width: 30rem) {
+    .stage { gap: 4rem 0.6rem; padding-inline: 0.6rem; }
+    .peer, .server { padding: 0.5rem; }
+    .toggle span { font-size: 0.75rem; }
+    .list :global(.card) { gap: 0.3rem; padding: 0 0.35rem; }
+    .list :global(.card .label) { font-size: 0.85rem; }
+    .list :global(.card .meta) { font-size: 0.6rem; }
+  }
+</style>
+
+<script>
+  import {
+    CLIENTS, SCENARIOS, naive, fractional,
+    type Card, type ClientId, type Gesture, type Message, type Mode, type Replica, type Strategy,
+  } from './reorder-engine';
+
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const GAP = 360;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  // Cloudflare's Worker types redeclare Element.append for HTMLRewriter, so this script sticks to
+  // appendChild and insertBefore.
+
+  /** A drag in progress: which card, where it started, and the row it would land on now. */
+  type Drag = { id: string; from: number; to: number; y: number };
+
+  function setup(root: HTMLElement) {
+    const mode = root.dataset.reorder as Mode;
+    const stage = root.querySelector<HTMLElement>('.stage')!;
+    const serverEl = root.querySelector<HTMLElement>('.server')!;
+    const log = root.querySelector<HTMLOListElement>('[data-log]')!;
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    const latencyInput = root.querySelector<HTMLInputElement>('[data-latency]')!;
+    const latencyOut = root.querySelector<HTMLOutputElement>('[data-latency-out]')!;
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-play]')];
+    const suffix = root.querySelector<HTMLInputElement>('[data-suffix]');
+
+    const view = (el: HTMLElement) => ({ el, list: el.querySelector<HTMLOListElement>('[data-list]')!, seen: new Set<string>() });
+    const views = {
+      server: view(serverEl),
+      ...Object.fromEntries(CLIENTS.map((id) => [id, view(root.querySelector<HTMLElement>(`[data-peer="${id}"]`)!)])),
+    } as Record<Replica, ReturnType<typeof view>>;
+    const peers = Object.fromEntries(
+      CLIENTS.map((id) => {
+        const el = views[id].el;
+        return [id, {
+          online: el.querySelector<HTMLInputElement>('[data-online]')!,
+          queued: el.querySelector<HTMLElement>('[data-queued]')!,
+          wire: root.querySelector<SVGPathElement>(`[data-wire="${id}"]`)!,
+        }];
+      }),
+    ) as Record<ClientId, { online: HTMLInputElement; queued: HTMLElement; wire: SVGPathElement }>;
+
+    let strategy: Strategy;
+    let generation = 0;
+    let inFlight = 0;
+    let latency = Number(latencyInput.value);
+    const drags: Partial<Record<ClientId, Drag>> = {};
+
+    // ---- The network: one FIFO queue per client and direction, held while offline. ----
+    type Dir = 'up' | 'down';
+    const queues: Record<ClientId, Record<Dir, Message[]>> = { alice: { up: [], down: [] }, bob: { up: [], down: [] } };
+    let lastDepart: Record<string, number> = {};
+    let lastArrival: Record<string, number> = {};
+    let busy: Record<string, boolean> = {};
+
+    function send(client: ClientId, dir: Dir, msg: Message) {
+      queues[client][dir].push(msg);
+      pump(client, dir);
+    }
+
+    function pump(client: ClientId, dir: Dir) {
+      const key = client + dir;
+      const queue = queues[client][dir];
+      if (busy[key] || !peers[client].online.checked || !queue.length) return refresh();
+      busy[key] = true;
+      const gen = generation;
+      setTimeout(() => {
+        if (gen !== generation) return;
+        busy[key] = false;
+        if (!peers[client].online.checked || !queue.length) return refresh();
+        const batch = queue.splice(0);
+        const msg = batch[batch.length - 1];
+        const t = performance.now();
+        lastDepart[key] = t;
+        const arrive = Math.max(t + latency, (lastArrival[key] ?? 0) + GAP);
+        lastArrival[key] = arrive;
+        const sender = dir === 'up' ? client : msg.from ?? otherOf(client);
+        fly(client, dir, msg, sender, arrive - t, batch.length);
+        inFlight++;
+        setTimeout(() => {
+          if (gen !== generation) return;
+          inFlight--;
+          for (const m of batch) {
+            if (dir === 'up') onServer(client, m);
+            else onClient(client, m);
+          }
+          refresh();
+        }, arrive - t);
+        pump(client, dir);
+      }, Math.max(0, (lastDepart[key] ?? -Infinity) + GAP - performance.now()));
+      refresh();
+    }
+
+    const otherOf = (c: ClientId): ClientId => (c === 'alice' ? 'bob' : 'alice');
+
+    function fly(client: ClientId, dir: Dir, msg: Message, sender: ClientId, ms: number, count: number) {
+      const el = document.createElement('span');
+      el.className = `pill ${sender}`;
+      el.textContent = msg.label;
+      if (count > 1) {
+        const n = document.createElement('small');
+        n.textContent = ` +${count - 1}`;
+        el.appendChild(n);
+      }
+      el.style.offsetPath = `path("${peers[client].wire.getAttribute('d')}")`;
+      stage.appendChild(el);
+      const at = (pct: number) => `${dir === 'up' ? pct : 100 - pct}%`;
+      const animation = reduceMotion.matches
+        ? el.animate({ offsetDistance: ['50%', '50%'], opacity: [0, 1, 1, 0] }, { duration: ms })
+        : el.animate(
+            [
+              { offsetDistance: at(0), opacity: 0, transform: 'scale(0.8)' },
+              { opacity: 1, transform: 'scale(1)', offset: 0.08 },
+              { opacity: 1, transform: 'scale(1)', offset: 0.92 },
+              { offsetDistance: at(100), opacity: 0, transform: 'scale(0.9)' },
+            ],
+            { duration: ms, easing: 'cubic-bezier(0.45, 0, 0.25, 1)' },
+          );
+      animation.onfinish = animation.oncancel = () => el.remove();
+    }
+
+    // ---- What happens when a message lands. ----
+    function onServer(from: ClientId, msg: Message) {
+      const { log: entry, out } = strategy.serverReceive(from, msg);
+      if (entry) {
+        const li = document.createElement('li');
+        li.className = from + (entry.changed ? ' changed' : '');
+        const text = document.createElement('span');
+        text.textContent = entry.text;
+        text.title = entry.text;
+        li.appendChild(text);
+        log.insertBefore(li, log.firstChild);
+        while (log.children.length > 3) log.lastElementChild!.remove();
+      }
+      render('server');
+      flash(serverEl, from);
+      for (const o of out) send(o.to, 'down', { ...o.msg, from });
+    }
+
+    function onClient(who: ClientId, msg: Message) {
+      strategy.clientReceive(who, msg);
+      render(who);
+      if (msg.from) flash(views[who].el, msg.from);
+    }
+
+    const flashTimers = new Map<HTMLElement, number>();
+    function flash(el: HTMLElement, by: ClientId) {
+      el.style.setProperty('--flash', `var(--${by})`);
+      el.classList.add('flash');
+      clearTimeout(flashTimers.get(el));
+      flashTimers.set(el, window.setTimeout(() => el.classList.remove('flash'), 700));
+    }
+
+    // ---- Drawing one copy: its cards in order, each with what's stored for its position. ----
+    function shown(who: Replica): Card[] {
+      const cards = strategy.cards(who);
+      const d = who === 'server' ? undefined : drags[who];
+      if (!d) return cards;
+      const from = cards.findIndex((c) => c.id === d.id);
+      if (from < 0) return cards;
+      const rest = cards.filter((_, i) => i !== from);
+      rest.splice(d.to, 0, cards[from]);
+      return rest;
+    }
+
+    function render(who: Replica) {
+      const v = views[who];
+      const cards = shown(who);
+      // FLIP: remember where each card was, redraw, then slide each one from there.
+      const before = new Map<string, number>();
+      for (const el of v.list.children) before.set((el as HTMLElement).dataset.id!, el.getBoundingClientRect().top);
+      const focused = v.list.contains(document.activeElement) ? (document.activeElement as HTMLElement).closest<HTMLElement>('.card')?.dataset.id : undefined;
+      const drag = who === 'server' ? undefined : drags[who];
+
+      v.list.replaceChildren(
+        ...cards.map((c) => {
+          const li = document.createElement('li');
+          li.dataset.id = c.id;
+          li.className = [
+            'card',
+            c.by && c.by !== 'seed' ? c.by : '',
+            c.done ? 'done' : '',
+            c.clash ? 'clash' : '',
+            drag?.id === c.id ? 'dragging' : '',
+            v.seen.size && !v.seen.has(c.id) ? 'new' : '',
+          ].filter(Boolean).join(' ');
+          if (who === 'server') {
+            const t = document.createElement('span');
+            t.className = 'tick';
+            t.textContent = c.done ? '✓' : '·';
+            li.appendChild(t);
+          } else {
+            li.tabIndex = 0;
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = c.done;
+            box.setAttribute('aria-label', `Done: ${c.label}`);
+            box.addEventListener('change', () => commit(who, { kind: 'tick', id: c.id }));
+            box.addEventListener('pointerdown', (e) => e.stopPropagation());
+            li.appendChild(box);
+          }
+          const label = document.createElement('span');
+          label.className = 'label';
+          label.textContent = c.label;
+          li.appendChild(label);
+          const meta = document.createElement('span');
+          meta.className = 'meta';
+          meta.textContent = c.meta;
+          meta.title =
+            mode === 'naive'
+              ? 'The element id: a Lamport clock and who inserted it. A moved card is a new element.'
+              : 'The fractional key this card sorts by.';
+          li.appendChild(meta);
+          return li;
+        }),
+      );
+      v.seen = new Set(cards.map((c) => c.id));
+      if (focused) v.list.querySelector<HTMLElement>(`[data-id="${focused}"]`)?.focus();
+
+      if (reduceMotion.matches) return;
+      for (const el of v.list.children) {
+        const id = (el as HTMLElement).dataset.id!;
+        const was = before.get(id);
+        if (was == null || id === drag?.id) continue;
+        const dy = was - el.getBoundingClientRect().top;
+        if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+      }
+    }
+
+    function refresh() {
+      for (const id of CLIENTS) {
+        const offline = !peers[id].online.checked;
+        const up = queues[id].up.length;
+        peers[id].queued.hidden = !offline || up === 0;
+        peers[id].queued.textContent = `${up} unsent`;
+        views[id].el.classList.toggle('offline', offline);
+        peers[id].wire.classList.toggle('offline', offline);
+      }
+      const pending = inFlight + CLIENTS.reduce((n, c) => n + queues[c].up.length + queues[c].down.length, 0);
+      const copies = (['alice', 'bob', 'server'] as Replica[]).map((r) => strategy.cards(r));
+      const same = new Set(copies.map((cs) => cs.map((c) => `${c.id}:${c.done}`).join(','))).size === 1;
+      const clash = copies[2].some((c) => c.clash);
+      status.className = 'status';
+      if (pending) status.textContent = 'Syncing…';
+      else if (!same) {
+        status.textContent = 'Diverged ✗';
+        status.classList.add('bad');
+      } else if (clash) {
+        status.textContent = mode === 'naive' ? 'In sync, with a duplicate ✗' : 'In sync, two cards share a key ✗';
+        status.classList.add('bad');
+      } else {
+        status.textContent = 'In sync ✓';
+        status.classList.add('ok');
+      }
+    }
+
+    // ---- Local edits: drag a card, tick its box, or move it with Alt + arrow keys. ----
+    function commit(who: ClientId, g: Gesture) {
+      for (const m of strategy.gesture(who, g)) send(who, 'up', m);
+      render(who);
+    }
+
+    const pitch = (who: ClientId) => {
+      const first = views[who].list.firstElementChild;
+      const second = first?.nextElementSibling;
+      return first && second ? second.getBoundingClientRect().top - first.getBoundingClientRect().top : 34;
+    };
+
+    function startDrag(who: ClientId, id: string, y: number) {
+      const from = strategy.cards(who).findIndex((c) => c.id === id);
+      if (from < 0) return;
+      drags[who] = { id, from, to: from, y };
+      render(who);
+    }
+    function moveDrag(who: ClientId, y: number) {
+      const d = drags[who];
+      if (!d) return;
+      const n = strategy.cards(who).length;
+      const to = Math.max(0, Math.min(n - 1, d.from + Math.round((y - d.y) / pitch(who))));
+      if (to === d.to) return;
+      d.to = to;
+      render(who);
+    }
+    function endDrag(who: ClientId) {
+      const d = drags[who];
+      if (!d) return;
+      delete drags[who];
+      if (d.to !== d.from) commit(who, { kind: 'move', id: d.id, to: d.to });
+      else render(who);
+    }
+
+    for (const id of CLIENTS) {
+      const list = views[id].list;
+      list.addEventListener('pointerdown', (e) => {
+        const card = (e.target as HTMLElement).closest<HTMLElement>('.card');
+        if (!card || drags[id] || e.button !== 0) return;
+        startDrag(id, card.dataset.id!, e.clientY);
+        list.setPointerCapture(e.pointerId);
+        e.preventDefault();
+      });
+      list.addEventListener('pointermove', (e) => moveDrag(id, e.clientY));
+      list.addEventListener('pointerup', () => endDrag(id));
+      list.addEventListener('pointercancel', () => endDrag(id));
+      list.addEventListener('keydown', (e) => {
+        const card = (e.target as HTMLElement).closest<HTMLElement>('.card');
+        const dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+        if (!card || !dir || drags[id]) return;
+        e.preventDefault();
+        const cards = strategy.cards(id);
+        const from = cards.findIndex((c) => c.id === card.dataset.id);
+        if (!e.altKey) {
+          list.querySelector<HTMLElement>(`[data-id="${cards[from + dir]?.id}"]`)?.focus();
+          return;
+        }
+        const to = from + dir;
+        if (to < 0 || to >= cards.length) return;
+        commit(id, { kind: 'move', id: cards[from].id, to });
+        // A moved card in the naive list is a new element with a new id: keep focus on it.
+        list.querySelector<HTMLElement>(`.card:nth-child(${to + 1})`)?.focus();
+      });
+      peers[id].online.addEventListener('change', () => {
+        pump(id, 'up');
+        pump(id, 'down');
+      });
+    }
+
+    // ---- Drawing the wires. ----
+    function layout() {
+      const box = stage.getBoundingClientRect();
+      const s = serverEl.getBoundingClientRect();
+      for (const id of CLIENTS) {
+        const p = views[id].el.getBoundingClientRect();
+        const x1 = p.left + p.width / 2 - box.left;
+        const y1 = p.bottom - box.top;
+        const x2 = s.left + s.width / 2 - box.left;
+        const y2 = s.top - box.top;
+        const my = (y1 + y2) / 2;
+        peers[id].wire.setAttribute('d', `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`);
+      }
+    }
+    new ResizeObserver(layout).observe(stage);
+
+    function reset() {
+      generation++;
+      inFlight = 0;
+      strategy = mode === 'naive' ? naive() : fractional({ suffix: () => !!suffix?.checked });
+      stage.querySelectorAll('.pill').forEach((p) => p.remove());
+      log.replaceChildren();
+      lastDepart = {};
+      lastArrival = {};
+      busy = {};
+      for (const id of CLIENTS) {
+        queues[id].up = [];
+        queues[id].down = [];
+        peers[id].online.checked = true;
+        delete drags[id];
+      }
+      for (const r of ['alice', 'bob', 'server'] as Replica[]) {
+        views[r].seen = new Set();
+        render(r);
+      }
+      buttons.forEach((b) => (b.disabled = false));
+      refresh();
+    }
+
+    // ---- Scripted scenarios: both people act at the same moment, as if by hand. ----
+    async function act(who: ClientId, g: Gesture, gen: number) {
+      if (g.kind !== 'move') {
+        await wait(reduceMotion.matches ? 100 : 500);
+        if (gen === generation) commit(who, g);
+        return;
+      }
+      const from = strategy.cards(who).findIndex((c) => c.id === g.id);
+      drags[who] = { id: g.id, from, to: from, y: 0 };
+      render(who);
+      const step = Math.sign(g.to - from);
+      for (let i = from + step; step && i !== g.to + step; i += step) {
+        await wait(reduceMotion.matches ? 60 : 260);
+        if (gen !== generation) return;
+        drags[who]!.to = i;
+        render(who);
+      }
+      await wait(200);
+      if (gen !== generation) return;
+      endDrag(who);
+    }
+
+    async function play(key: string) {
+      reset();
+      const gen = generation;
+      buttons.forEach((b) => (b.disabled = true));
+      const s = SCENARIOS[key];
+      await wait(250);
+      await Promise.all(
+        CLIENTS.map((who) => {
+          const step = s[who];
+          return act(who, step.g(strategy.find(who, step.label) ?? ''), gen);
+        }),
+      );
+      if (gen !== generation) return;
+      buttons.forEach((b) => (b.disabled = false));
+    }
+
+    latencyInput.addEventListener('input', () => {
+      latency = Number(latencyInput.value);
+      latencyOut.value = `${(latency / 1000).toFixed(1)}s`;
+    });
+    suffix?.addEventListener('change', reset);
+    root.querySelector('[data-reset]')!.addEventListener('click', reset);
+    for (const b of buttons) b.addEventListener('click', () => play(b.dataset.play!));
+
+    reset();
+    layout();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-reorder]').forEach(setup);
+</script>
