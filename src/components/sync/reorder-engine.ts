@@ -217,13 +217,21 @@ export function between(a: string, b: string | null): string {
   return DIGITS[lo] + between(a.slice(1), null);
 }
 
-/** `between`, plus the client's id as a last character, so two clients never pick the same key. */
-export function betweenFor(a: string, b: string | null, who: ClientId): string {
+/**
+ * `between`, plus a suffix that makes the key unlikely or unable to match another client's: the
+ * client's id, some random characters ("jitter"), or both.
+ */
+export function betweenWith(a: string, b: string | null, suffix: string): string {
   let m = between(a, b);
+  if (!suffix) return m;
   // Appending makes the key a little bigger. If that pushes it past b, look closer to a.
-  while (b !== null && m + who[0] >= b) m = between(a, m);
-  return m + who[0];
+  while (b !== null && m + suffix >= b) m = between(a, m);
+  return m + suffix;
 }
+
+/** Two random characters. The last one is never "0", so the key never ends in "0". */
+export const jitter = (random = Math.random) =>
+  DIGITS[Math.floor(random() * DIGITS.length)] + DIGITS[1 + Math.floor(random() * (DIGITS.length - 1))];
 
 type Reg<V> = { value: V; stamp: Stamp };
 type Rec = { id: string; label: string; pos: Reg<string>; done: Reg<boolean> };
@@ -231,7 +239,7 @@ type MapOp =
   | { type: 'add'; rec: Rec }
   | { type: 'set'; id: string; field: 'pos' | 'done'; value: string | boolean; stamp: Stamp };
 
-export function fractional(opts: { suffix: () => boolean }): Strategy {
+export function fractional(opts: { clientId: () => boolean; jitter: () => boolean }): Strategy {
   const KEYS = ['5', 'a', 'f', 'k', 'p'];
   const seed = () => {
     const recs = new Map<string, Rec>();
@@ -308,7 +316,7 @@ export function fractional(opts: { suffix: () => boolean }): Strategy {
         const lo = at > 0 ? rest[at - 1].pos.value : '';
         // Two cards with the same key leave no room between them, so skip past any that tie with lo.
         const hi = rest.slice(at).find((r) => r.pos.value > lo)?.pos.value ?? null;
-        const key = opts.suffix() ? betweenFor(lo, hi, who) : between(lo, hi);
+        const key = betweenWith(lo, hi, (opts.clientId() ? who[0] : '') + (opts.jitter() ? jitter() : ''));
         op =
           g.kind === 'move'
             ? { type: 'set', id: g.id, field: 'pos', value: key, stamp }

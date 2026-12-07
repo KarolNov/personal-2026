@@ -124,7 +124,10 @@ second one a new one. Without a server in charge, make the keys unique when you 
 
 - **Add the client's id** to the end of every key. Two clients can then never produce the same key. Turn on **add
   client id to keys** in the demo and press **Both add after Design** again: Alice gets `8a`, Bob gets `8b`.
-- **Add some randomness** ("jitter"), so a collision becomes very unlikely rather than impossible.
+- **Add some randomness** ("jitter"), so a collision becomes very unlikely rather than impossible. Turn on
+  **jitter** instead and press the button a few times: each card gets `8` plus two random characters, like `83g`
+  and `8r4`. With two characters, the demo's keys still collide about once in 1,260 tries. Real libraries use
+  more randomness than that.
   [`fractional-indexing-jittered`](https://github.com/TMeerhof/fractional-indexing-jittered) does this, and Loro's
   tree takes a jitter setting for the same reason.
 

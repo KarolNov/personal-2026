@@ -66,8 +66,12 @@ const { mode, title = TITLES[mode] } = Astro.props;
     </label>
     {mode === 'fractional' && (
       <label class="toggle">
-        <input type="checkbox" data-suffix />
+        <input type="checkbox" data-client-id />
         <span>add client id to keys</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" data-jitter />
+        <span>jitter</span>
       </label>
     )}
     <span class="status" data-status>In sync</span>
@@ -295,7 +299,8 @@ const { mode, title = TITLES[mode] } = Astro.props;
     const latencyInput = root.querySelector<HTMLInputElement>('[data-latency]')!;
     const latencyOut = root.querySelector<HTMLOutputElement>('[data-latency-out]')!;
     const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-play]')];
-    const suffix = root.querySelector<HTMLInputElement>('[data-suffix]');
+    const clientId = root.querySelector<HTMLInputElement>('[data-client-id]');
+    const jitter = root.querySelector<HTMLInputElement>('[data-jitter]');
 
     const view = (el: HTMLElement) => ({ el, list: el.querySelector<HTMLOListElement>('[data-list]')!, seen: new Set<string>() });
     const views = {
@@ -616,7 +621,7 @@ const { mode, title = TITLES[mode] } = Astro.props;
     function reset() {
       generation++;
       inFlight = 0;
-      strategy = mode === 'naive' ? naive() : fractional({ suffix: () => !!suffix?.checked });
+      strategy = mode === 'naive' ? naive() : fractional({ clientId: () => !!clientId?.checked, jitter: () => !!jitter?.checked });
       stage.querySelectorAll('.pill').forEach((p) => p.remove());
       log.replaceChildren();
       lastDepart = {};
@@ -678,7 +683,8 @@ const { mode, title = TITLES[mode] } = Astro.props;
       latency = Number(latencyInput.value);
       latencyOut.value = `${(latency / 1000).toFixed(1)}s`;
     });
-    suffix?.addEventListener('change', reset);
+    clientId?.addEventListener('change', reset);
+    jitter?.addEventListener('change', reset);
     root.querySelector('[data-reset]')!.addEventListener('click', reset);
     for (const b of buttons) b.addEventListener('click', () => play(b.dataset.play!));
 
