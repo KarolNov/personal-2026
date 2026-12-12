@@ -16,6 +16,13 @@ const email = import.meta.env.DEV ? import.meta.env.RESUME_EMAIL : undefined;
 
 /** Shown only when listed in ?with= (comma-separated project ids). */
 const OPTIONAL = new Set(['linear-weather']);
+/** Up top, so a reader can match the stack before reading the roles. */
+const skills: [string, string[]][] = [
+  ['Frontend', ['TypeScript', 'React', 'Next.js', 'Lit / Web Components', 'Web Audio', 'Vite', 'Vitest', 'Playwright']],
+  ['Real-time', ['Y.js / CRDTs', 'Sync engines', 'WebSockets', 'Offline-first', 'Version history']],
+  ['AI', ['LLM & vision APIs', 'Voice agents', 'LangChain', 'MCP servers', 'Claude Code']],
+  ['Backend', ['Node.js', 'NestJS', 'Python / FastAPI', 'PostgreSQL', 'AWS', 'Cloudflare Workers', 'Terraform']],
+];
 const bare = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/[?#].*$/, '').replace(/\/$/, '');
 ---
 
@@ -29,15 +36,41 @@ const bare = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/[
     <main class="sheet">
       <SheetHeader email={email} />
 
-      <p class="lede">
-        Principal software engineer with years of building complex, user-centric web products — from visual
-        editors with real-time collaboration to AI tools and the infrastructure behind them. I care most about the
-        space where engineering, user needs and product meet, and I'm looking for a small remote team with clear goals.
-      </p>
+      <section class="keep intro">
+        <!-- The summary, then one proof for each thread in it: leading an editor team, AI, and real-time sync. -->
+        <h2>Quick intro</h2>
+        <p class="lede">
+        Product engineer who builds browser editors people work in all day: a Figma-class visual editor with
+        real-time collaboration, AI assistants including voice-to-voice, and a tool for reviewing live websites.
+        Six years at Ceros, from senior engineer to principal, and a steady stream of shipped side projects.
+        </p>
+        <ul class="highlights">
+        <li><strong>Led up to eight senior engineers</strong> rebuilding Ceros Studio, a visual editor with real-time collaboration, offline mode and version history.</li>
+        <li><strong>Built a voice-to-voice AI assistant</strong> before realtime APIs were common, with artifact-style outputs and vision models that point at exact spots on an image.</li>
+        <li><strong>Moved our sync engine to an intent-based pipeline</strong> that keeps documents consistent across collaborators, offline edits and version history.</li>
+        </ul>
+      </section>
+
+      <section class="keep">
+        <h2>Skills</h2>
+        <dl class="skills">
+          {skills.map(([area, items]) => (
+            <>
+              <dt>{area}</dt>
+              <dd>
+                <ul class="tags">
+                  {items.map((item) => <li>{item}</li>)}
+                </ul>
+              </dd>
+            </>
+          ))}
+        </dl>
+      </section>
 
       <section>
         <h2>Experience</h2>
         <p class="employer"><strong>Ceros</strong> <span class="muted">· 2020 – now</span></p>
+        <p class="path muted">Senior → Lead → Senior Staff → Lead → Principal Software Engineer</p>
         <ol class="roles">
           {roles.map((role) => (
             <li>
@@ -45,11 +78,11 @@ const bare = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/[
                 <h3>{role.title} <span class="muted">· {role.project}</span></h3>
                 <span class="muted when">{role.when}</span>
               </div>
-              <ul class="points">
-                {role.points.map((point) => <li>{point}</li>)}
-              </ul>
               <ul class="tags" aria-label="Stack">
                 {role.stack.map((tool) => <li>{tool}</li>)}
+              </ul>
+              <ul class="points">
+                {role.points.map((point) => <li>{point}</li>)}
               </ul>
             </li>
           ))}
@@ -126,7 +159,7 @@ const bare = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/[
   }
 
 
-  .lede { margin: 0.9rem 0 0; font-size: 10.4pt; color: var(--muted); }
+  .lede { margin: 0; font-size: 10.4pt; color: var(--muted); }
 
   section { margin-top: 1.2rem; }
   h2 {
@@ -144,15 +177,30 @@ const bare = (url: string) => url.replace(/^https?:\/\/(www\.)?/, '').replace(/[
   h3 .muted { font-weight: 400; }
   p { margin: 0; }
 
-  .employer { margin-bottom: 0.5rem; font-size: 10.4pt; }
+  .highlights { margin: 0.5rem 0 0; padding-left: 1rem; display: grid; gap: 0.15rem; }
+  .highlights li::marker { color: var(--accent); }
+
+  .skills { display: grid; grid-template-columns: 5.2rem 1fr; gap: 0.4rem 0.8rem; margin: 0; align-items: center; }
+  .skills dt { font-size: 8.6pt; font-weight: 600; }
+  .skills dd { margin: 0; }
+  /* Darker than the per-role stack pills: here the names are the content, not a footnote. */
+  .skills .tags { margin: 0; }
+  .skills .tags li { color: var(--fg); font-size: 8.4pt; }
+
+  .employer { font-size: 10.4pt; }
+  .path { margin: 0.1rem 0 0.6rem; font-size: 8.8pt; }
   .roles, .projects { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.85rem; }
-  .roles > li, .projects > li { break-inside: avoid; }
+  /* A role may split across pages, but never inside a bullet, and its title stays with its first bullet:
+     keeping whole roles together left half of page one empty. */
+  .projects > li, .points > li { break-inside: avoid; }
+  /* The stack sits under the title, so the title, stack and first bullet travel together. */
+  .role-head, .roles .tags { break-after: avoid; }
   .role-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 1rem; }
   .when { font-size: 8.8pt; font-variant-numeric: tabular-nums; }
   a.when { text-decoration: none; }
   .points { margin: 0.3rem 0 0; padding-left: 1rem; display: grid; gap: 0.15rem; }
   .points li::marker { color: var(--accent); }
-  .tags { list-style: none; padding: 0; margin: 0.4rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .tags { list-style: none; padding: 0; margin: 0.3rem 0 0; display: flex; flex-wrap: wrap; gap: 0.3rem; }
   .tags li { padding: 0 0.5rem; border: 1px solid var(--border); border-radius: 999px; font-size: 7.8pt; color: var(--muted); }
   .earlier { margin-top: 0.85rem; }
   .projects p { margin-top: 0.15rem; }
