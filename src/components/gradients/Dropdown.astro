@@ -6,7 +6,7 @@ interface Props {
   name: string;
   label: string;
   options: { value: string; label: string }[];
-  /** Open the menu from the right edge, for dropdowns in a right-hand column. */
+  /** Line the menu up with the button's right edge, for dropdowns in a right-hand column. */
   align?: 'start' | 'end';
   [attr: string]: unknown;
 }
@@ -31,7 +31,7 @@ const id = `tg-${name}`;
     <span id={`${id}-name`} class="name" data-name>{options[0].label}</span>
     <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg>
   </button>
-  <ul class="menu" role="listbox" aria-labelledby={`${id}-label`} tabindex="-1" hidden data-menu>
+  <ul class="menu" role="listbox" aria-labelledby={`${id}-label`} tabindex="-1" popover="manual" data-menu>
     {
       options.map((o) => (
         <li role="option" id={`${id}-${o.value}`} data-value={o.value} aria-selected="false">
@@ -96,14 +96,11 @@ const id = `tg-${name}`;
   }
   .icon > :global(span) { position: absolute; inset: 0; }
 
+  /* A popover, so it sits in the top layer and the maker's overflow: clip can't cut it off.
+     The script places it next to the button (top, left, width, max-height) and flips it above when there's no room below. */
   .menu {
-    position: absolute;
-    z-index: 5;
-    top: calc(100% + 0.35rem);
-    left: 0;
-    /* At least as wide as the button, wider if the option names need it. */
-    min-width: max(100%, 11.5rem);
-    right: 0;
+    position: fixed;
+    inset: auto;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
     gap: 0.15rem;
@@ -112,6 +109,7 @@ const id = `tg-${name}`;
     margin: 0;
     padding: 0.3rem;
     list-style: none;
+    color: var(--fg);
     border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--surface);
@@ -119,8 +117,9 @@ const id = `tg-${name}`;
     transform-origin: top center;
     animation: menu-in 160ms var(--ease-out);
   }
-  [data-align='end'] > .menu { left: auto; }
-  .menu[hidden] { display: none; }
+  .menu[data-side='top'] { transform-origin: bottom center; animation-name: menu-in-up; }
+  /* Author display beats the UA's hiding of closed popovers, so hide them here. */
+  .menu:not(:popover-open) { display: none; }
   .menu:focus { outline: none; }
   .menu li {
     display: flex;
@@ -135,6 +134,9 @@ const id = `tg-${name}`;
   .menu li[aria-selected='true'] { color: var(--accent); font-weight: 600; }
   @keyframes menu-in {
     from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  }
+  @keyframes menu-in-up {
+    from { opacity: 0; transform: translateY(4px) scale(0.98); }
   }
   @media (prefers-reduced-motion: reduce) {
     .menu { animation: none; }

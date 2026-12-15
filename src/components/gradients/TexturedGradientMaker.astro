@@ -588,15 +588,42 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         else if (o.offsetTop + o.offsetHeight > menu.scrollTop + menu.clientHeight)
           menu.scrollTop = o.offsetTop + o.offsetHeight - menu.clientHeight + 4;
       };
+      const isOpen = () => menu.matches(':popover-open');
+      // The menu is a popover in the top layer (so the maker's overflow can't clip it), positioned against the viewport:
+      // under the button, or above it when there's more room there, and never past the screen's edges.
+      const place = () => {
+        const r = trigger.getBoundingClientRect();
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        const gap = 0.35 * rem, edge = 0.5 * rem;
+        const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+        const width = Math.min(Math.max(r.width, 11.5 * rem), vw - 2 * edge);
+        const left = wrap.dataset.align === 'end' ? r.right - width : r.left;
+        menu.style.width = `${width}px`;
+        menu.style.left = `${Math.min(Math.max(left, edge), vw - edge - width)}px`;
+        menu.style.maxHeight = 'none';
+        const height = Math.min(menu.offsetHeight, 22 * rem, 0.6 * vh);
+        const below = vh - r.bottom - gap - edge, above = r.top - gap - edge;
+        const up = height > below && above > below;
+        const max = Math.min(height, up ? above : below);
+        menu.style.maxHeight = `${max}px`;
+        menu.style.top = `${up ? r.top - gap - max : r.bottom + gap}px`;
+        menu.dataset.side = up ? 'top' : 'bottom';
+      };
+      const follow = () => isOpen() && place();
       const open = () => {
-        menu.hidden = false;
+        menu.showPopover();
+        place();
+        window.addEventListener('scroll', follow, { capture: true, passive: true });
+        window.addEventListener('resize', follow);
         trigger.setAttribute('aria-expanded', 'true');
         setActive(Math.max(0, options.findIndex((o) => o.dataset.value === selected())));
         menu.focus({ preventScroll: true });
       };
       const close = (refocus = true) => {
-        if (menu.hidden) return;
-        menu.hidden = true;
+        if (!isOpen()) return;
+        menu.hidePopover();
+        window.removeEventListener('scroll', follow, { capture: true });
+        window.removeEventListener('resize', follow);
         trigger.setAttribute('aria-expanded', 'false');
         if (refocus) trigger.focus({ preventScroll: true });
       };
@@ -605,7 +632,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         choose(options[i].dataset.value!);
       };
 
-      trigger.addEventListener('click', () => (menu.hidden ? open() : close()));
+      trigger.addEventListener('click', () => (isOpen() ? close() : open()));
       trigger.addEventListener('keydown', (e) => {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
@@ -629,7 +656,7 @@ import { PATTERNS, PRESETS } from './textured-gradient';
         o.addEventListener('click', () => pick(i));
       });
       document.addEventListener('pointerdown', (e) => {
-        if (!menu.hidden && !wrap.contains(e.target as Node)) close(false);
+        if (isOpen() && !wrap.contains(e.target as Node)) close(false);
       });
 
       return {
