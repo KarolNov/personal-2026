@@ -1,0 +1,512 @@
+---
+// Single-player undo, the way most editors start: a canvas of notes and the history next to it,
+// drawn either as two stacks (undo and redo) or as one list with a pointer. Both views show the
+// same state. No network here; this is the baseline the multiplayer demos break.
+import { COLOURS, NOTE_IDS } from './undo-engine';
+
+interface Props {
+  title?: string;
+}
+const { title = 'Undo in a single-player editor' } = Astro.props;
+---
+
+<figure class="ustack" data-ustack>
+  <div class="bar">
+    <span class="title">{title}</span>
+    <div class="actions">
+      <div class="seg" role="group" aria-label="Show the history as">
+        <button type="button" data-view="stacks" aria-pressed="true">Two stacks</button>
+        <button type="button" data-view="list" aria-pressed="false">One list</button>
+      </div>
+      <button type="button" data-play>▶ Edit, undo, edit again</button>
+      <button type="button" data-reset>Reset</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="board">
+      <div class="canvas" data-canvas aria-label="Canvas. Drag a note to move it.">
+        {NOTE_IDS.map((id) => (
+          <div class="note" data-note={id}>
+            <span class="tag">{id.toUpperCase()}</span>
+            <input class="text" type="text" maxlength="24" aria-label={`Text of note ${id.toUpperCase()}`} data-text />
+            <div class="tools">
+              {COLOURS.map((c) => (
+                <button type="button" class={`dot ${c}`} data-colour={c} aria-label={`Make note ${id.toUpperCase()} ${c}`} />
+              ))}
+              <button type="button" class="del" data-delete aria-label={`Delete note ${id.toUpperCase()}`}>×</button>
+            </div>
+            <span class="gone">{id.toUpperCase()} deleted</span>
+          </div>
+        ))}
+      </div>
+      <div class="buttons">
+        <button type="button" data-undo-btn title="Undo (⌘Z)">↶ Undo</button>
+        <button type="button" data-redo-btn title="Redo (⇧⌘Z)">↷ Redo</button>
+        <span class="said" data-said aria-live="polite" />
+      </div>
+    </div>
+
+    <div class="history" data-history>
+      <div class="view stacks" data-pane="stacks">
+        <div class="col">
+          <span class="head">undo stack</span>
+          <ol data-list="undo" />
+        </div>
+        <div class="col redo">
+          <span class="head">redo stack</span>
+          <ol data-list="redo" />
+        </div>
+      </div>
+      <div class="view list" data-pane="list" hidden>
+        <span class="head">history</span>
+        <ol data-list="all" />
+      </div>
+    </div>
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<style>
+  .ustack {
+    --line: light-dark(#d9d3ca, #3a3132);
+    --yellow: light-dark(#f6e7a8, #5a4f22);
+    --pink: light-dark(#f5c6d3, #5c2e3c);
+    --blue: light-dark(#c4dcf7, #24405e);
+    --w: min(50rem, 100vw - 2.5rem);
+    width: var(--w);
+    margin: 2.25rem calc((100% - var(--w)) / 2);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: var(--surface);
+    font-size: 0.92rem;
+    overflow: hidden;
+  }
+
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 1rem;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .title { font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+
+  .bar button, .buttons button {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out), background-color 120ms;
+  }
+  .bar button:hover, .buttons button:hover { background: var(--border); }
+  .bar button:active, .buttons button:active, .buttons button.pressed { transform: scale(0.94); }
+  button:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+  .seg { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
+  .bar .seg button { border: 0; background: none; padding: 0.2rem 0.65rem; color: var(--muted); }
+  .bar .seg button[aria-pressed='true'] { background: var(--border); color: var(--fg); }
+
+  .stage {
+    display: grid;
+    grid-template-columns: 1fr 20rem;
+    gap: 1rem;
+    padding: 1.1rem 1rem;
+  }
+  .board { min-width: 0; }
+
+  .canvas {
+    --nw: 6.4rem;
+    --nh: 4.1rem;
+    position: relative;
+    height: 11rem;
+    border-radius: 6px;
+    background:
+      radial-gradient(circle, color-mix(in srgb, var(--fg) 14%, transparent) 1px, transparent 1.5px) 0 0 / 14px 14px,
+      var(--bg);
+    border: 1px solid var(--border);
+    touch-action: none;
+  }
+  .note {
+    position: absolute;
+    left: calc((100% - var(--nw)) * var(--x, 0));
+    top: calc((100% - var(--nh)) * var(--y, 0));
+    width: var(--nw);
+    height: var(--nh);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.35rem 0.45rem;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+    background: var(--bg-note, var(--yellow));
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    cursor: grab;
+    user-select: none;
+    transition: left 260ms var(--ease-out), top 260ms var(--ease-out), background-color 250ms, box-shadow 150ms;
+  }
+  .note.yellow { --bg-note: var(--yellow); }
+  .note.pink { --bg-note: var(--pink); }
+  .note.blue { --bg-note: var(--blue); }
+  .note.dragging { transition: background-color 250ms; cursor: grabbing; z-index: 2; box-shadow: 0 6px 16px rgb(0 0 0 / 0.18); }
+  .note.changed { animation: pulse 450ms var(--ease-out); }
+  .tag { font: 600 0.66rem/1 var(--font-mono); color: color-mix(in srgb, var(--fg) 55%, transparent); }
+  .note .text {
+    min-width: 0;
+    width: 100%;
+    font: 500 0.8rem/1.3 inherit;
+    font-family: inherit;
+    color: var(--fg);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px dashed color-mix(in srgb, var(--fg) 25%, transparent);
+    padding: 0 0 0.1rem;
+    outline: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: text;
+  }
+  .note .text:focus { border-bottom-style: solid; border-bottom-color: var(--accent); }
+  .tools { display: flex; align-items: center; gap: 0.3rem; margin-top: auto; }
+  .dot {
+    width: 0.8rem;
+    height: 0.8rem;
+    padding: 0;
+    border-radius: 99px;
+    border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out);
+  }
+  .dot:hover { transform: scale(1.15); }
+  .dot:active { transform: scale(0.9); }
+  .dot.yellow { background: var(--yellow); }
+  .dot.pink { background: var(--pink); }
+  .dot.blue { background: var(--blue); }
+  .dot[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-note), 0 0 0 3px var(--fg); }
+  .del {
+    margin-left: auto;
+    padding: 0 0.2rem;
+    border: 0;
+    background: none;
+    color: color-mix(in srgb, var(--fg) 55%, transparent);
+    font: 1rem/1 inherit;
+    cursor: pointer;
+  }
+  .del:hover { color: var(--danger); }
+  .gone { display: none; }
+  .note.deleted { background: transparent; border: 1px dashed var(--line); box-shadow: none; cursor: default; }
+  .note.deleted > :not(.gone) { display: none; }
+  .note.deleted .gone { display: block; margin: auto; font-size: 0.72rem; color: var(--muted); }
+
+  .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
+  .buttons button { padding: 0.2rem 0.7rem; font-size: 0.8rem; }
+  .said { font-size: 0.78rem; color: var(--muted); }
+
+  /* The history: two stacks side by side, or one list with a pointer. Newest on top either way. */
+  .history { min-width: 0; padding: 0.6rem 0.7rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+  .view[hidden] { display: none; }
+  .stacks { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+  .col { min-width: 0; }
+  .head { display: block; margin-bottom: 0.4rem; font: 0.68rem/1 var(--font-mono); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .history ol { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; padding: 0; list-style: none; min-height: 11rem; }
+  .history :global(li) {
+    padding: 0.15rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font: 0.7rem/1.45 var(--font-mono);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: chip-in 220ms var(--ease-out);
+  }
+  .history :global(li.top) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); box-shadow: inset 3px 0 0 var(--accent); }
+  .history :global(li.future) { opacity: 0.6; border-style: dashed; }
+  .history :global(li.empty) { border: 0; background: none; color: var(--muted); padding-left: 0; animation: none; }
+  .history :global(li.more) { border: 0; background: none; color: var(--muted); padding-left: 0; animation: none; }
+  .history :global(li.dropped) { text-decoration: line-through; color: var(--danger); border-style: dashed; animation: drop 900ms var(--ease-out) forwards; }
+  .history :global(li.now) {
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: none;
+    height: 0.9rem;
+    color: var(--accent);
+    font-size: 0.66rem;
+    animation: none;
+    overflow: visible;
+  }
+  .history :global(li.now::before) { content: ''; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px solid var(--accent); }
+  .history :global(li.now span) { position: relative; padding-right: 0.35rem; background: var(--bg); }
+
+  figcaption { padding: 0 1rem 0.9rem; color: var(--muted); font-size: 0.88rem; }
+  figcaption:empty { display: none; }
+
+  @keyframes pulse { 40% { scale: 1.05; } }
+  @keyframes chip-in { from { opacity: 0; translate: 0 -0.3rem; } }
+  @keyframes drop { 60% { opacity: 1; } to { opacity: 0; translate: 0.6rem 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note { transition: background-color 250ms; }
+    .history :global(li) { animation: none; }
+  }
+  @media (max-width: 36rem) {
+    .stage { grid-template-columns: 1fr; padding-inline: 0.6rem; }
+    .history ol { min-height: 0; }
+  }
+</style>
+
+<script>
+  import { pos, xy, type Colour } from './undo-engine';
+
+  type Field = 'text' | 'colour' | 'pos' | 'deleted';
+  type Note = { id: string; text: string; colour: Colour; pos: string; deleted: boolean };
+  type Entry = { n: number; id: string; field: Field; before: unknown; after: unknown };
+
+  const SEED: Note[] = [
+    { id: 'a', text: 'Kickoff', colour: 'yellow', pos: pos(0.03, 0.08), deleted: false },
+    { id: 'b', text: 'Roadmap', colour: 'blue', pos: pos(0.97, 0.92), deleted: false },
+    { id: 'c', text: 'Retro', colour: 'yellow', pos: pos(0.97, 0.08), deleted: false },
+  ];
+  const SHOWN = 8;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+
+  function label(e: Entry) {
+    const id = e.id.toUpperCase();
+    if (e.field === 'colour') return `${id} colour ${e.after}`;
+    if (e.field === 'text') return `${id} text "${e.after}"`;
+    if (e.field === 'pos') return `${id} move`;
+    return `${id} delete`;
+  }
+
+  function setup(root: HTMLElement) {
+    const canvas = root.querySelector<HTMLElement>('[data-canvas]')!;
+    const els = new Map([...root.querySelectorAll<HTMLElement>('[data-note]')].map((n) => [n.dataset.note!, n]));
+    const undoBtn = root.querySelector<HTMLButtonElement>('[data-undo-btn]')!;
+    const redoBtn = root.querySelector<HTMLButtonElement>('[data-redo-btn]')!;
+    const said = root.querySelector<HTMLElement>('[data-said]')!;
+    const lists = {
+      undo: root.querySelector<HTMLOListElement>('[data-list="undo"]')!,
+      redo: root.querySelector<HTMLOListElement>('[data-list="redo"]')!,
+      all: root.querySelector<HTMLOListElement>('[data-list="all"]')!,
+    };
+    const viewBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-view]')];
+    const panes = [...root.querySelectorAll<HTMLElement>('[data-pane]')];
+    const playBtn = root.querySelector<HTMLButtonElement>('[data-play]')!;
+
+    let notes: Note[] = [];
+    let undo: Entry[] = [];
+    let redo: Entry[] = [];
+    let dropped: Entry[] = [];
+    let count = 0;
+    let generation = 0;
+    let dragging: string | undefined;
+    const lastLook = new Map<string, string>();
+
+    const get = (id: string) => notes.find((n) => n.id === id)!;
+    const write = (id: string, field: Field, value: unknown) => ((get(id) as Record<Field, unknown>)[field] = value);
+
+    // ---- The whole model: two arrays. ----
+    function edit(id: string, field: Field, value: unknown, before = get(id)[field]) {
+      if (before === value) return;
+      undo.push({ n: ++count, id, field, before, after: value });
+      dropped = redo.slice();
+      redo = []; // a new edit throws the redo steps away
+      write(id, field, value);
+      said.textContent = dropped.length ? `New edit: ${dropped.length} redo step${dropped.length > 1 ? 's' : ''} thrown away` : '';
+      render();
+      // The thrown-away steps show struck out for a moment, then leave.
+      if (dropped.length) {
+        const these = dropped;
+        setTimeout(() => {
+          if (dropped !== these) return;
+          dropped = [];
+          render();
+        }, reduceMotion.matches ? 600 : 950);
+      }
+    }
+    function step(kind: 'undo' | 'redo') {
+      const from = kind === 'undo' ? undo : redo;
+      const to = kind === 'undo' ? redo : undo;
+      const e = from.pop();
+      if (!e) return;
+      write(e.id, e.field, kind === 'undo' ? e.before : e.after);
+      to.push(e);
+      dropped = [];
+      said.textContent = `${kind === 'undo' ? 'Undid' : 'Redid'} ${label(e)}`;
+      render();
+    }
+
+    // ---- Drawing. ----
+    function li(text: string, cls = '', key?: number) {
+      const el = document.createElement('li');
+      el.className = cls;
+      el.textContent = text;
+      if (key) el.dataset.key = String(key);
+      return el;
+    }
+    function fill(list: HTMLOListElement, items: HTMLLIElement[]) {
+      // Keep chips that were already there from animating in again.
+      const had = new Set([...list.children].map((c) => (c as HTMLElement).dataset.key + c.className));
+      for (const i of items) if (had.has(i.dataset.key + i.className)) i.style.animation = 'none';
+      list.replaceChildren(...items);
+    }
+    function stackItems(stack: Entry[], empty: string, extra: Entry[] = []) {
+      const items = [...extra].reverse().map((e) => li(label(e), 'dropped', e.n));
+      const newest = [...stack].reverse();
+      newest.slice(0, SHOWN).forEach((e, i) => items.push(li(label(e), i === 0 ? 'top' : '', e.n)));
+      if (newest.length > SHOWN) items.push(li(`+${newest.length - SHOWN} older`, 'more'));
+      if (!items.length) items.push(li(empty, 'empty'));
+      return items;
+    }
+
+    function render() {
+      for (const n of notes) {
+        const el = els.get(n.id)!;
+        const look = `${n.text}|${n.colour}|${n.deleted}|${n.pos}`;
+        const prev = lastLook.get(n.id);
+        lastLook.set(n.id, look);
+        el.className = ['note', n.colour, n.deleted ? 'deleted' : '', dragging === n.id ? 'dragging' : ''].filter(Boolean).join(' ');
+        if (prev && prev !== look && dragging !== n.id && !reduceMotion.matches) {
+          void el.offsetWidth;
+          el.classList.add('changed');
+        }
+        const [x, y] = xy(n.pos);
+        el.style.setProperty('--x', String(x));
+        el.style.setProperty('--y', String(y));
+        const text = el.querySelector<HTMLInputElement>('[data-text]')!;
+        if (document.activeElement !== text) text.value = n.text;
+        el.querySelectorAll<HTMLButtonElement>('[data-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.colour === n.colour)));
+      }
+      undoBtn.disabled = !undo.length;
+      redoBtn.disabled = !redo.length;
+
+      fill(lists.undo, stackItems(undo, 'empty'));
+      fill(lists.redo, stackItems(redo, 'empty', dropped));
+
+      // One list, oldest at the bottom like the stacks: redo steps above the pointer, undo steps below.
+      const all: HTMLLIElement[] = [];
+      [...dropped].forEach((e) => all.push(li(label(e), 'dropped', e.n)));
+      [...redo].forEach((e) => all.push(li(label(e), 'future', e.n)));
+      const now = document.createElement('li');
+      now.className = 'now';
+      now.appendChild(Object.assign(document.createElement('span'), { textContent: `you are here · ${undo.length} of ${undo.length + redo.length}` }));
+      all.push(now);
+      const past = [...undo].reverse();
+      past.slice(0, SHOWN).forEach((e, i) => all.push(li(label(e), i === 0 ? 'top' : '', e.n)));
+      if (past.length > SHOWN) all.push(li(`+${past.length - SHOWN} older`, 'more'));
+      fill(lists.all, all);
+    }
+
+    // ---- Input. ----
+    for (const [id, el] of els) {
+      el.querySelectorAll<HTMLButtonElement>('[data-colour]').forEach((b) => b.addEventListener('click', () => edit(id, 'colour', b.dataset.colour)));
+      el.querySelector('[data-delete]')!.addEventListener('click', () => edit(id, 'deleted', true));
+      const input = el.querySelector<HTMLInputElement>('[data-text]')!;
+      input.addEventListener('change', () => edit(id, 'text', input.value.trim() || ' '));
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') input.blur();
+      });
+
+      // A drag moves the note live and becomes one entry when you let go.
+      el.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || (e.target as HTMLElement).closest('input, button') || el.classList.contains('deleted') || dragging) return;
+        e.preventDefault();
+        el.setPointerCapture(e.pointerId);
+        const box = canvas.getBoundingClientRect();
+        const room = { w: box.width - el.offsetWidth, h: box.height - el.offsetHeight };
+        const before = get(id).pos;
+        const [x0, y0] = xy(before);
+        const start = { x: e.clientX, y: e.clientY };
+        dragging = id;
+        render();
+        const move = (ev: PointerEvent) => {
+          write(id, 'pos', pos(clamp(x0 + (ev.clientX - start.x) / room.w), clamp(y0 + (ev.clientY - start.y) / room.h)));
+          render();
+        };
+        const up = () => {
+          el.removeEventListener('pointermove', move);
+          el.removeEventListener('pointerup', up);
+          el.removeEventListener('pointercancel', up);
+          dragging = undefined;
+          edit(id, 'pos', get(id).pos, before);
+          render();
+        };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      });
+    }
+
+    const press = (btn: HTMLButtonElement) => {
+      btn.classList.add('pressed');
+      setTimeout(() => btn.classList.remove('pressed'), 160);
+    };
+    undoBtn.addEventListener('click', () => step('undo'));
+    redoBtn.addEventListener('click', () => step('redo'));
+    root.addEventListener('keydown', (e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
+      e.preventDefault();
+      press(e.shiftKey ? redoBtn : undoBtn);
+      step(e.shiftKey ? 'redo' : 'undo');
+    });
+
+    for (const b of viewBtns)
+      b.addEventListener('click', () => {
+        viewBtns.forEach((v) => v.setAttribute('aria-pressed', String(v === b)));
+        panes.forEach((p) => (p.hidden = p.dataset.pane !== b.dataset.view));
+      });
+
+    function reset() {
+      generation++;
+      notes = SEED.map((n) => ({ ...n }));
+      undo = [];
+      redo = [];
+      dropped = [];
+      count = 0;
+      dragging = undefined;
+      said.textContent = '';
+      lastLook.clear();
+      playBtn.disabled = false;
+      render();
+    }
+
+    // ---- The scripted run: three edits, two undos, then a new edit that wipes the redo stack. ----
+    async function play() {
+      reset();
+      const gen = generation;
+      playBtn.disabled = true;
+      const pause = reduceMotion.matches ? 200 : 850;
+      const steps: (() => void)[] = [
+        () => edit('a', 'colour', 'pink'),
+        () => edit('b', 'text', 'Roadmap v2'),
+        () => edit('c', 'colour', 'blue'),
+        () => (press(undoBtn), step('undo')),
+        () => (press(undoBtn), step('undo')),
+        () => edit('a', 'text', 'Kickoff call'),
+      ];
+      for (const s of steps) {
+        await wait(pause);
+        if (gen !== generation) return;
+        s();
+      }
+      playBtn.disabled = false;
+    }
+
+    playBtn.addEventListener('click', play);
+    root.querySelector('[data-reset]')!.addEventListener('click', reset);
+    reset();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-ustack]').forEach(setup);
+</script>

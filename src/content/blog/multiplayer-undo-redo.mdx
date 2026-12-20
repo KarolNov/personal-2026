@@ -1,5 +1,5 @@
 ---
-title: Undo and redo with other people in the room
+title: Undo and redo in collaborative apps
 description: In a single-player editor, undo takes back the last change. With other people editing the same document, the last change might not be yours. How to keep a history per person, why undo has to write a new edit instead of going back to a snapshot, and what to do when someone changed the thing you're undoing.
 pubDate: 2026-12-22
 tags: [sync engines, crdt, collaboration, undo]
@@ -7,11 +7,21 @@ draft: true
 ---
 
 import UndoPlayground from '../../components/sync/UndoPlayground.astro';
+import UndoStack from '../../components/sync/UndoStack.astro';
 import SeriesNav from '../../components/SeriesNav.astro';
 import Checklist from '../../components/Checklist.astro';
 
-Undo feels like a solved problem. Every editor has it, and in a single-player app it's simple: keep a stack of
-changes, and on ⌘Z pop the last one off.
+Undo and redo look like one of the simpler features to add. In a single-player app the usual way is two stacks.
+Every edit goes on the undo stack. ⌘Z pops the newest one, reverses it and puts it on the redo stack, and ⇧⌘Z
+moves it back. A new edit empties the redo stack, because those steps were made on a version of the document that
+no longer exists. You can also draw it as one list with a pointer: undo moves the pointer down, redo moves it up,
+and a new edit cuts off everything above it.
+
+<UndoStack>
+  Click a colour dot, type in a note, drag one, or press ×, then use **Undo** and **Redo** (or ⌘Z and ⇧⌘Z). Switch
+  between **Two stacks** and **One list** to see the same history both ways. **Edit, undo, edit again** makes three
+  edits, undoes two, then makes a new edit, which throws the two redo steps away.
+</UndoStack>
 
 Add a second person to the document and it gets less simple. You recolour a note, a colleague renames a different
 one, and then you press ⌘Z. The last change in the document is theirs, but you'd expect undo to take back your
@@ -22,8 +32,8 @@ last change, even when someone else's edits have landed on top of it.
 
 ## One history doesn't work
 
-The single-player model is a stack of commands. Every edit pushes one, and undo pops the newest and reverses
-it. Bring that into a shared document and the newest command in the stack might be someone else's:
+Bring those two stacks into a shared document as they are, one undo stack for everyone, and the newest step on it
+might be someone else's:
 
 <UndoPlayground mode="shared" scenarios={['others', 'same']}>
   Under each canvas is that person's undo history, newest on the left, coloured by who made each change. Press
@@ -119,7 +129,9 @@ ones you deleted. Someone typing elsewhere in the same paragraph keeps their cha
 pieces your data is split into, the less often an undo and someone else's edit touch the same thing. It's the same
 reason as in [part two](/blog/conflict-free-is-not-correct/).
 
-> **TODO:** Which of these did Flex pick, if any, and did it differ by field? Worth a line or two here if so.
+So there isn't one answer for the whole app. Which option fits depends on the field and how people use it, and
+that's a question about how you design your data, the same one part two asks about last-write-wins. Decide it per
+field when you design the schema, not later in the undo code.
 
 ## Undoing a delete
 
@@ -175,6 +187,25 @@ separate undo step, undoing a drag means pressing ⌘Z forty times:
 - **Group by intent.** If your edits are already intents, like [part two](/blog/conflict-free-is-not-correct/)'s
   "trim this clip", one intent is one step, and undo can say "undo trim" rather than "undo change to `out`".
 
+### Steps depend on where you are
+
+What counts as one step can also change with what you're doing. Text is the clearest case. While you're typing in
+a text box, undo should work inside the text: ⌘Z takes back the last word you typed, or the last few
+letters, the way it does in any text editor. When you click out of the box, the edit is committed. Now you're back
+on the canvas, and one ⌘Z should undo the whole editing session you just finished.
+
+So there are two histories. One is a short-lived history that only exists while the text box is open and only
+holds changes to that text. The other is the document's history. When the box closes, the fine-grained steps are
+collapsed into one step on the document's stack, with the text as it was before you started as its "before"
+value.
+
+From building Flex, what I'd recommend is treating each text almost like a small
+document of its own: a `Y.XmlFragment` with its own undo history. While the text is focused, ⌘Z and ⇧⌘Z use that history, step
+by step. When you leave the text, the whole session is committed to the document's history as one change.
+
+Both histories have to be per person, like everything else in this post. Two people can be typing in the same text
+box, and your ⌘Z inside it should take back your letters, not theirs.
+
 ## Undo the UI, not only the data
 
 Undo should also bring back what the person was looking at. If undo changes a note that's off-screen, or
@@ -205,8 +236,9 @@ This only works for the person's own steps. It's another reason to keep a histor
 *your* panel, because it knows the step was yours and where you made it. Someone else's change arriving over the
 network should never open panels on your screen.
 
-> **TODO:** If there's a Flex example of this (a value that's only editable in a panel), one concrete case would
-> make this section land.
+Animations and interactions are a good example, since their settings usually live in a panel. If you change an
+animation's duration, close the panel and undo, the undo should open that animation's panel again, so you can see
+the duration go back.
 
 ## Undo for agents
 
@@ -231,8 +263,15 @@ The overwrite-or-skip question from earlier comes back here. If a person edited 
 undoing the agent, should the agent's undo overwrite that person's edit? Usually not. Skipping, and saying so,
 is the safer default when the person pressing undo isn't the one whose work would be lost.
 
-> **TODO:** Does Flex (or anything else you've built) undo agent edits separately? A sentence of real experience
-> would land better than the general case here.
+What I'd recommend is giving the agent an undo tool that takes an id, and having every tool call that changes the
+document return the id of its change. Then the agent can revert exactly
+the change it means to, even if it wasn't its last one:
+
+```ts
+const { changeId } = await tools.setDuration({ animation: 'intro', seconds: 2 });
+// …later, after more edits by the agent and by people
+await tools.undo({ changeId }); // reverts that one change, or says why it skipped it
+```
 
 ## Before you ship undo
 
@@ -244,7 +283,7 @@ is the safer default when the person pressing undo isn't the one whose work woul
     ['What happens when someone changed the field since?', 'Pick overwrite, skip or ask, per field, and if you skip, tell the person why.'],
     ['Does undoing a delete bring back the same id?', 'Keep tombstones, so concurrent edits and references survive the round trip.'],
     ['Is redo recorded at the time of the undo?', 'From what the document held then, so undo, then redo, gets you back where you were.'],
-    ['Is one gesture one step?', 'Group typing and drags into one step.'],
+    ['Is one gesture one step?', 'Group typing and drags into one step. Inside a text box, undo can go letter by letter; once it closes, the whole edit is one step.'],
     ['Can you see what undo changed?', 'Restore the selection, and reopen the panel the change was made in, so undo never changes something out of sight.'],
     ['Do agents get their own history?', 'Their own origin and their own stack, so their work can be taken back without touching anyone else’s.'],
   ]}
