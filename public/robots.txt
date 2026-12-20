@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+# The resume download is a Turnstile check page, nothing to index; crawlers only inflate its numbers.
+Disallow: /resume/download/
 
 Sitemap: https://karolnov.dev/sitemap-index.xml
 

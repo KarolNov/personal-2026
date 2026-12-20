@@ -1,0 +1,810 @@
+---
+// Two clients and a server editing sticky notes on a small canvas, each person with undo and redo
+// and their history drawn under their canvas, and every message drawn travelling over the wire.
+// How history is kept lives in ./undo-engine.ts; this file is the stage. It shares its look with
+// <ReorderPlayground>.
+import { SCENARIOS, COLOURS, NOTE_IDS, type Mode } from './undo-engine';
+
+interface Props {
+  mode: Mode;
+  title?: string;
+  /** Which scripted scenarios to offer, by key. Defaults to all of them. */
+  scenarios?: string[];
+}
+
+const TITLES: Record<Mode, string> = {
+  shared: 'One history for the document',
+  local: 'A history per person',
+};
+const PEERS = [
+  { id: 'alice', name: 'Alice' },
+  { id: 'bob', name: 'Bob' },
+];
+const { mode, title = TITLES[mode], scenarios = Object.keys(SCENARIOS) } = Astro.props;
+---
+
+<figure class="undo" data-undo={mode}>
+  <div class="bar">
+    <span class="title">{title}</span>
+    <div class="actions">
+      {scenarios.map((key) => (
+        <button type="button" data-play={key}>▶ {SCENARIOS[key].label}</button>
+      ))}
+      <button type="button" data-reset>Reset</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <svg class="wires" aria-hidden="true">
+      {PEERS.map((p) => <path data-wire={p.id} />)}
+    </svg>
+    {PEERS.map((p) => (
+      <div class="peer" data-peer={p.id}>
+        <div class="peer-head">
+          <span class="name"><span class="swatch" />{p.name}</span>
+          <label class="toggle">
+            <input type="checkbox" checked data-online />
+            <span>online</span>
+          </label>
+        </div>
+        <div class="canvas" data-canvas aria-label={`${p.name}'s canvas. Drag a note to move it.`}>
+          {NOTE_IDS.map((id) => (
+            <div class="note" data-note={id}>
+              <span class="tag">{id.toUpperCase()}</span>
+              <input class="text" type="text" maxlength="24" aria-label={`${p.name}: text of note ${id.toUpperCase()}`} data-text />
+              <div class="tools">
+                {COLOURS.map((c) => (
+                  <button type="button" class={`dot ${c}`} data-colour={c} aria-label={`${p.name}: make note ${id.toUpperCase()} ${c}`} />
+                ))}
+                <button type="button" class="del" data-delete aria-label={`${p.name}: delete note ${id.toUpperCase()}`}>×</button>
+              </div>
+              <span class="gone">{id.toUpperCase()} deleted</span>
+            </div>
+          ))}
+        </div>
+        <div class="history">
+          <div class="buttons">
+            <button type="button" data-undo-btn title="Undo (⌘Z)">↶ Undo</button>
+            <button type="button" data-redo-btn title="Redo (⇧⌘Z)">↷ Redo</button>
+          </div>
+          <div class="stacks">
+            <div class="stack"><span class="stack-label">undo</span><ol data-stack="undo" /></div>
+            <div class="stack redo"><span class="stack-label">redo</span><ol data-stack="redo" /></div>
+          </div>
+          <span class="said" data-said aria-live="polite" />
+        </div>
+        <span class="queued" data-queued hidden />
+      </div>
+    ))}
+    <div class="server">
+      <div class="peer-head">
+        <span class="name">Server</span>
+        <span class="muted note-label">relays + stores</span>
+      </div>
+      <div class="canvas readonly" data-canvas>
+        {NOTE_IDS.map((id) => (
+          <div class="note" data-note={id}>
+            <span class="tag">{id.toUpperCase()}</span>
+            <span class="text" data-text />
+            <span class="gone">{id.toUpperCase()} deleted</span>
+          </div>
+        ))}
+      </div>
+      <ol class="log" data-log aria-live="polite" />
+    </div>
+  </div>
+
+  <div class="foot">
+    <label class="latency">
+      <span>Latency</span>
+      <input type="range" min="200" max="3000" step="100" value="1200" data-latency />
+      <output data-latency-out>1.2s</output>
+    </label>
+    {mode === 'local' && (
+      <label class="toggle">
+        <input type="checkbox" checked data-group />
+        <span>one undo step per drag</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" data-skip />
+        <span>skip the undo if someone changed it since</span>
+      </label>
+    )}
+    <span class="status" data-status>In sync</span>
+  </div>
+  <figcaption><slot /></figcaption>
+</figure>
+
+<style>
+  .undo {
+    --alice: var(--accent);
+    --bob: light-dark(#2459d6, #7aa7ff);
+    --line: light-dark(#d9d3ca, #3a3132);
+    --yellow: light-dark(#f6e7a8, #5a4f22);
+    --pink: light-dark(#f5c6d3, #5c2e3c);
+    --blue: light-dark(#c4dcf7, #24405e);
+    --w: min(50rem, 100vw - 2.5rem);
+    width: var(--w);
+    margin: 2.25rem calc((100% - var(--w)) / 2);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 4px);
+    background: var(--surface);
+    font-size: 0.92rem;
+    overflow: hidden;
+  }
+
+  .bar, .foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.7rem 1rem;
+  }
+  .bar { justify-content: space-between; border-bottom: 1px solid var(--border); }
+  .foot { border-top: 1px solid var(--border); color: var(--muted); }
+  .title { font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+
+  .bar button, .buttons button {
+    font: inherit;
+    font-size: 0.85rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out), background-color 120ms;
+  }
+  .bar button:hover, .buttons button:hover { background: var(--border); }
+  .bar button:active, .buttons button:active, .buttons button.pressed { transform: scale(0.94); }
+  button:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+  .stage {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-areas: 'alice bob' 'server server';
+    gap: 4.5rem 1rem;
+    padding: 1.25rem 1rem;
+  }
+  .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .wires path { fill: none; stroke: var(--line); stroke-width: 1.5; transition: opacity 250ms; }
+  .wires path.offline { stroke-dasharray: 4 6; opacity: 0.7; }
+
+  .peer, .server {
+    position: relative;
+    z-index: 1;
+    min-width: 0;
+    padding: 0.6rem 0.7rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg);
+    transition: border-color 300ms, box-shadow 300ms;
+  }
+  .peer[data-peer='alice'] { grid-area: alice; --who: var(--alice); }
+  .peer[data-peer='bob'] { grid-area: bob; --who: var(--bob); }
+  .server { grid-area: server; justify-self: center; width: min(100%, 24rem); --who: var(--muted); }
+  .peer.offline { opacity: 0.85; border-style: dashed; }
+  .flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--flash) 18%, transparent); border-color: color-mix(in srgb, var(--flash) 60%, var(--border)); }
+
+  .peer-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; font-size: 0.85rem; }
+  .name { display: inline-flex; align-items: center; gap: 0.4rem; font-weight: 600; }
+  .swatch { width: 0.6rem; height: 0.6rem; border-radius: 99px; background: var(--who); }
+  .note-label { font-size: 0.8rem; }
+
+  .toggle { display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.8rem; color: var(--muted); cursor: pointer; }
+  .toggle input { accent-color: var(--accent); margin: 0; }
+
+  /* The canvas: a dotted board the notes sit on. Positions are 0–1 across the room left for a note. */
+  .canvas {
+    --nw: 6.4rem;
+    --nh: 4.1rem;
+    position: relative;
+    height: 10rem;
+    border-radius: 6px;
+    background:
+      radial-gradient(circle, color-mix(in srgb, var(--fg) 14%, transparent) 1px, transparent 1.5px) 0 0 / 14px 14px,
+      var(--surface);
+    border: 1px solid var(--border);
+    touch-action: none;
+  }
+  .server .canvas { height: 8.5rem; --nw: 5.6rem; --nh: 3rem; }
+  .note {
+    position: absolute;
+    left: calc((100% - var(--nw)) * var(--x, 0));
+    top: calc((100% - var(--nh)) * var(--y, 0));
+    width: var(--nw);
+    height: var(--nh);
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    padding: 0.35rem 0.45rem;
+    border-radius: 5px;
+    border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+    border-top: 3px solid var(--c, transparent);
+    background: var(--bg-note, var(--yellow));
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+    cursor: grab;
+    user-select: none;
+    transition: left 260ms var(--ease-out), top 260ms var(--ease-out), background-color 250ms, border-color 250ms, box-shadow 150ms;
+  }
+  .readonly .note { cursor: default; padding: 0.3rem 0.4rem; }
+  .note.yellow { --bg-note: var(--yellow); }
+  .note.pink { --bg-note: var(--pink); }
+  .note.blue { --bg-note: var(--blue); }
+  .note.alice { --c: var(--alice); }
+  .note.bob { --c: var(--bob); }
+  .note.dragging { transition: background-color 250ms; cursor: grabbing; z-index: 2; box-shadow: 0 6px 16px rgb(0 0 0 / 0.18); }
+  .note.changed { animation: pulse 450ms var(--ease-out); }
+  .tag { font: 600 0.66rem/1 var(--font-mono); color: color-mix(in srgb, var(--fg) 55%, transparent); }
+  .note .text {
+    min-width: 0;
+    width: 100%;
+    font: 500 0.8rem/1.3 inherit;
+    font-family: inherit;
+    color: var(--fg);
+    background: transparent;
+    border: 0;
+    border-bottom: 1px dashed color-mix(in srgb, var(--fg) 25%, transparent);
+    padding: 0 0 0.1rem;
+    outline: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: text;
+  }
+  .note input.text:focus { border-bottom-style: solid; border-bottom-color: var(--who); }
+  .readonly .note .text { border-bottom: 0; font-size: 0.75rem; cursor: default; }
+  .tools { display: flex; align-items: center; gap: 0.3rem; margin-top: auto; }
+  .dot {
+    width: 0.8rem;
+    height: 0.8rem;
+    padding: 0;
+    border-radius: 99px;
+    border: 1px solid color-mix(in srgb, var(--fg) 30%, transparent);
+    cursor: pointer;
+    transition: transform 120ms var(--ease-out);
+  }
+  .dot:hover { transform: scale(1.15); }
+  .dot:active { transform: scale(0.9); }
+  .dot.yellow { background: var(--yellow); }
+  .dot.pink { background: var(--pink); }
+  .dot.blue { background: var(--blue); }
+  .dot[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-note), 0 0 0 3px var(--fg); }
+  .del {
+    margin-left: auto;
+    padding: 0 0.2rem;
+    border: 0;
+    background: none;
+    color: color-mix(in srgb, var(--fg) 55%, transparent);
+    font: 1rem/1 inherit;
+    cursor: pointer;
+  }
+  .del:hover { color: var(--danger); }
+  .gone { display: none; }
+  /* A deleted note keeps its place as an outline, so you can see it come back. */
+  .note.deleted { background: transparent; border: 1px dashed var(--line); box-shadow: none; cursor: default; }
+  .note.deleted > :not(.gone) { display: none; }
+  .note.deleted .gone { display: block; margin: auto; font-size: 0.72rem; color: var(--muted); }
+
+  /* Each person's history: buttons, then the two stacks as chips, newest first. */
+  .history { display: grid; grid-template-columns: auto 1fr; gap: 0.35rem 0.6rem; align-items: start; margin-top: 0.55rem; }
+  .buttons { display: flex; flex-direction: column; gap: 0.3rem; }
+  .buttons button { padding: 0.15rem 0.6rem; font-size: 0.8rem; text-align: left; }
+  .stacks { display: grid; gap: 0.3rem; min-width: 0; }
+  .stack { display: flex; align-items: center; gap: 0.35rem; min-width: 0; height: 1.45rem; }
+  .stack-label { flex: none; width: 3.2rem; white-space: nowrap; font: 0.68rem/1 var(--font-mono); color: var(--muted); }
+  .stack ol { display: flex; gap: 0.25rem; margin: 0; padding: 0; list-style: none; min-width: 0; overflow: hidden; mask-image: linear-gradient(to right, black calc(100% - 1.5rem), transparent); }
+  .stack :global(li) {
+    flex: none;
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--c);
+    background: var(--surface);
+    font: 0.7rem/1.4 var(--font-mono);
+    white-space: nowrap;
+    animation: chip-in 220ms var(--ease-out);
+  }
+  .stack :global(li.alice) { --c: var(--alice); }
+  .stack :global(li.bob) { --c: var(--bob); }
+  .stack :global(li:first-child) { border-color: color-mix(in srgb, var(--c) 50%, var(--border)); border-left-color: var(--c); }
+  .stack :global(li.empty) { border: 0; background: none; color: var(--muted); padding-left: 0; animation: none; }
+  .stack.redo :global(li:not(.empty)) { opacity: 0.75; border-style: dashed; border-left-style: solid; }
+  .said { grid-column: 1 / -1; min-height: 1.3em; font-size: 0.75rem; color: var(--muted); }
+  .said.warn { color: var(--fg); }
+
+  .queued {
+    position: absolute;
+    left: 50%;
+    bottom: 0;
+    translate: -50% 55%;
+    padding: 0.05rem 0.5rem;
+    border-radius: 99px;
+    background: var(--who);
+    color: var(--accent-fg);
+    font: 600 0.72rem/1.5 var(--font-mono);
+    white-space: nowrap;
+  }
+  .queued[hidden] { display: none; }
+
+  .log { list-style: none; margin: 0.5rem 0 0; padding: 0; font: 0.75rem/1.5 var(--font-mono); color: var(--muted); min-height: 4.5em; }
+  .log :global(li) { display: flex; gap: 0.4rem; align-items: baseline; white-space: nowrap; animation: fade-in 200ms var(--ease-out); }
+  .log :global(li span) { overflow: hidden; text-overflow: ellipsis; }
+  .log :global(li::before) { content: ''; flex: none; width: 0.45rem; height: 0.45rem; border-radius: 99px; background: var(--who); translate: 0 -0.05rem; }
+  .log :global(li.alice) { --who: var(--alice); }
+  .log :global(li.bob) { --who: var(--bob); }
+  .log :global(li.changed) { color: var(--fg); }
+
+  .latency { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .latency input { width: 7rem; accent-color: var(--accent); }
+  .latency output { font-family: var(--font-mono); min-width: 2.5rem; }
+  .status { margin-left: auto; font-weight: 600; }
+  .status.ok { color: var(--success); }
+  .status.bad { color: var(--danger); }
+
+  figcaption { padding: 0 1rem 0.9rem; color: var(--muted); font-size: 0.88rem; }
+  figcaption:empty { display: none; }
+
+  .stage :global(.pill) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    offset-rotate: 0deg;
+    offset-anchor: center;
+    padding: 0.1rem 0.5rem;
+    border-radius: 99px;
+    background: var(--who);
+    color: var(--accent-fg);
+    font: 600 0.72rem/1.5 var(--font-mono);
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 0.15);
+  }
+  .stage :global(.pill.alice) { --who: var(--alice); }
+  .stage :global(.pill.bob) { --who: var(--bob); }
+  .stage :global(.pill small) { font-size: inherit; font-weight: 400; opacity: 0.8; }
+
+  @keyframes pulse { 40% { scale: 1.05; } }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes chip-in { from { opacity: 0; translate: -0.4rem 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .note { transition: background-color 250ms, border-color 250ms; }
+  }
+  @media (max-width: 36rem) {
+    .stage { grid-template-columns: 1fr; grid-template-areas: 'alice' 'bob' 'server'; gap: 3rem; padding-inline: 0.6rem; }
+    .peer, .server { padding: 0.5rem; }
+  }
+</style>
+
+<script>
+  import { CLIENTS, SCENARIOS, engine, pos, xy, type Action, type ClientId, type Colour, type Engine, type Message, type Mode, type Replica, type Script, type StepView } from './undo-engine';
+
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  const GAP = 360;
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const clamp = (v: number) => Math.max(0, Math.min(1, v));
+
+  // Cloudflare's Worker types redeclare Element.append for HTMLRewriter, so this script sticks to
+  // appendChild and insertBefore.
+
+  let drags = 0;
+
+  function setup(root: HTMLElement) {
+    const mode = root.dataset.undo as Mode;
+    const stage = root.querySelector<HTMLElement>('.stage')!;
+    const serverEl = root.querySelector<HTMLElement>('.server')!;
+    const log = root.querySelector<HTMLOListElement>('[data-log]')!;
+    const status = root.querySelector<HTMLElement>('[data-status]')!;
+    const latencyInput = root.querySelector<HTMLInputElement>('[data-latency]')!;
+    const latencyOut = root.querySelector<HTMLOutputElement>('[data-latency-out]')!;
+    const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-play]')];
+    const skip = root.querySelector<HTMLInputElement>('[data-skip]');
+    const group = root.querySelector<HTMLInputElement>('[data-group]');
+
+    const els = (el: HTMLElement) => ({
+      el,
+      canvas: el.querySelector<HTMLElement>('[data-canvas]')!,
+      notes: new Map([...el.querySelectorAll<HTMLElement>('[data-note]')].map((n) => [n.dataset.note!, n])),
+    });
+    const views = {
+      server: els(serverEl),
+      ...Object.fromEntries(CLIENTS.map((id) => [id, els(root.querySelector<HTMLElement>(`[data-peer="${id}"]`)!)])),
+    } as Record<Replica, ReturnType<typeof els>>;
+    const peers = Object.fromEntries(
+      CLIENTS.map((id) => {
+        const el = views[id].el;
+        return [id, {
+          online: el.querySelector<HTMLInputElement>('[data-online]')!,
+          queued: el.querySelector<HTMLElement>('[data-queued]')!,
+          wire: root.querySelector<SVGPathElement>(`[data-wire="${id}"]`)!,
+          undo: el.querySelector<HTMLButtonElement>('[data-undo-btn]')!,
+          redo: el.querySelector<HTMLButtonElement>('[data-redo-btn]')!,
+          undoList: el.querySelector<HTMLOListElement>('[data-stack="undo"]')!,
+          redoList: el.querySelector<HTMLOListElement>('[data-stack="redo"]')!,
+          said: el.querySelector<HTMLElement>('[data-said]')!,
+        }];
+      }),
+    ) as Record<ClientId, {
+      online: HTMLInputElement; queued: HTMLElement; wire: SVGPathElement; undo: HTMLButtonElement; redo: HTMLButtonElement;
+      undoList: HTMLOListElement; redoList: HTMLOListElement; said: HTMLElement;
+    }>;
+
+    let eng: Engine;
+    let generation = 0;
+    let inFlight = 0;
+    let latency = Number(latencyInput.value);
+    let idleWaiters: (() => void)[] = [];
+    /** The note each person is dragging right now, so it doesn't slide behind their pointer. */
+    const dragging: Partial<Record<ClientId, string>> = {};
+
+    // ---- The network: one FIFO queue per client and direction, held while offline. ----
+    type Dir = 'up' | 'down';
+    const queues: Record<ClientId, Record<Dir, Message[]>> = { alice: { up: [], down: [] }, bob: { up: [], down: [] } };
+    let lastDepart: Record<string, number> = {};
+    let lastArrival: Record<string, number> = {};
+    let busy: Record<string, boolean> = {};
+
+    function send(client: ClientId, dir: Dir, msg: Message) {
+      queues[client][dir].push(msg);
+      pump(client, dir);
+    }
+
+    function pump(client: ClientId, dir: Dir) {
+      const key = client + dir;
+      const queue = queues[client][dir];
+      if (busy[key] || !peers[client].online.checked || !queue.length) return refresh();
+      busy[key] = true;
+      const gen = generation;
+      setTimeout(() => {
+        if (gen !== generation) return;
+        busy[key] = false;
+        if (!peers[client].online.checked || !queue.length) return refresh();
+        const batch = queue.splice(0);
+        const msg = batch[batch.length - 1];
+        const t = performance.now();
+        lastDepart[key] = t;
+        const arrive = Math.max(t + latency, (lastArrival[key] ?? 0) + GAP);
+        lastArrival[key] = arrive;
+        const sender = dir === 'up' ? client : msg.from ?? (client === 'alice' ? 'bob' : 'alice');
+        fly(client, dir, msg, sender, arrive - t, batch.length);
+        inFlight++;
+        setTimeout(() => {
+          if (gen !== generation) return;
+          inFlight--;
+          for (const m of batch) {
+            if (dir === 'up') onServer(client, m);
+            else onClient(client, m);
+          }
+          refresh();
+        }, arrive - t);
+        pump(client, dir);
+      }, Math.max(0, (lastDepart[key] ?? -Infinity) + GAP - performance.now()));
+      refresh();
+    }
+
+    function fly(client: ClientId, dir: Dir, msg: Message, sender: ClientId, ms: number, count: number) {
+      const el = document.createElement('span');
+      el.className = `pill ${sender}`;
+      el.textContent = msg.label;
+      if (count > 1) {
+        const n = document.createElement('small');
+        n.textContent = ` +${count - 1}`;
+        el.appendChild(n);
+      }
+      el.style.offsetPath = `path("${peers[client].wire.getAttribute('d')}")`;
+      stage.appendChild(el);
+      const at = (pct: number) => `${dir === 'up' ? pct : 100 - pct}%`;
+      const animation = reduceMotion.matches
+        ? el.animate({ offsetDistance: ['50%', '50%'], opacity: [0, 1, 1, 0] }, { duration: ms })
+        : el.animate(
+            [
+              { offsetDistance: at(0), opacity: 0, transform: 'scale(0.8)' },
+              { opacity: 1, transform: 'scale(1)', offset: 0.08 },
+              { opacity: 1, transform: 'scale(1)', offset: 0.92 },
+              { offsetDistance: at(100), opacity: 0, transform: 'scale(0.9)' },
+            ],
+            { duration: ms, easing: 'cubic-bezier(0.45, 0, 0.25, 1)' },
+          );
+      animation.onfinish = animation.oncancel = () => el.remove();
+    }
+
+    // ---- What happens when a message lands. ----
+    function onServer(from: ClientId, msg: Message) {
+      const { log: entry, to } = eng.serverReceive(from, msg);
+      const li = document.createElement('li');
+      li.className = from + (entry.changed ? ' changed' : '');
+      const text = document.createElement('span');
+      text.textContent = entry.text;
+      text.title = entry.text;
+      li.appendChild(text);
+      // Consecutive moves from one drag share a line, so the log isn't all "A move".
+      const first = log.firstElementChild;
+      if (first && first.textContent === entry.text) first.replaceWith(li);
+      else log.insertBefore(li, first);
+      while (log.children.length > 3) log.lastElementChild!.remove();
+      render('server');
+      flash(serverEl, from);
+      send(to, 'down', { ...msg, from });
+    }
+
+    function onClient(who: ClientId, msg: Message) {
+      eng.clientReceive(who, msg);
+      render(who);
+      if (msg.from) flash(views[who].el, msg.from);
+    }
+
+    const flashTimers = new Map<HTMLElement, number>();
+    function flash(el: HTMLElement, by: ClientId) {
+      el.style.setProperty('--flash', `var(--${by})`);
+      el.classList.add('flash');
+      clearTimeout(flashTimers.get(el));
+      flashTimers.set(el, window.setTimeout(() => el.classList.remove('flash'), 700));
+    }
+
+    // ---- Drawing one copy. Notes are updated in place, so typing and dragging aren't interrupted. ----
+    const last: Record<Replica, Map<string, string>> = { alice: new Map(), bob: new Map(), server: new Map() };
+    function chips(list: HTMLOListElement, steps: StepView[], empty: string) {
+      // The label counts every step, since only the newest few fit.
+      const label = list.previousElementSibling!;
+      label.textContent = `${label.textContent!.split(' ')[0]}${steps.length > 1 ? ` ${steps.length}` : ''}`;
+      const shown = [...steps].reverse().slice(0, 8);
+      const keys = shown.map((s) => s.key + s.label).join();
+      if (list.dataset.keys === keys) return;
+      const had = new Set((list.dataset.keys ?? '').split(','));
+      list.dataset.keys = keys;
+      list.replaceChildren(
+        ...(shown.length
+          ? shown.map((s) => {
+              const li = document.createElement('li');
+              li.className = s.by;
+              li.textContent = s.label;
+              if (had.has(s.key + s.label)) li.style.animation = 'none';
+              return li;
+            })
+          : [Object.assign(document.createElement('li'), { className: 'empty', textContent: empty })]),
+      );
+    }
+
+    function render(who: Replica) {
+      for (const n of eng.notes(who)) {
+        const el = views[who].notes.get(n.id)!;
+        const look = `${n.text}|${n.colour}|${n.deleted}`;
+        const prev = last[who].get(n.id);
+        last[who].set(n.id, look);
+        const isDragging = who !== 'server' && dragging[who] === n.id;
+        el.className = ['note', n.colour, n.deleted ? 'deleted' : '', n.by !== 'seed' ? n.by : '', isDragging ? 'dragging' : ''].filter(Boolean).join(' ');
+        if (prev && prev !== look && !reduceMotion.matches) {
+          void el.offsetWidth;
+          el.classList.add('changed');
+        }
+        const [x, y] = xy(n.pos);
+        el.style.setProperty('--x', String(x));
+        el.style.setProperty('--y', String(y));
+        const text = el.querySelector<HTMLElement>('[data-text]')!;
+        if (text instanceof HTMLInputElement) {
+          if (document.activeElement !== text) text.value = n.text;
+        } else text.textContent = n.text;
+        el.querySelectorAll<HTMLButtonElement>('[data-colour]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.colour === n.colour)));
+      }
+      if (who !== 'server') {
+        const h = eng.history(who);
+        const p = peers[who];
+        p.undo.disabled = !h.undo.length;
+        p.redo.disabled = !h.redo.length;
+        chips(p.undoList, h.undo, 'nothing yet');
+        chips(p.redoList, h.redo, '–');
+      }
+    }
+
+    function refresh() {
+      for (const id of CLIENTS) {
+        const offline = !peers[id].online.checked;
+        const up = queues[id].up.length;
+        peers[id].queued.hidden = !offline || up === 0;
+        peers[id].queued.textContent = `${up} unsent`;
+        views[id].el.classList.toggle('offline', offline);
+        peers[id].wire.classList.toggle('offline', offline);
+      }
+      const pending = inFlight + CLIENTS.reduce((n, c) => n + queues[c].up.length + queues[c].down.length, 0);
+      const copies = (['alice', 'bob', 'server'] as Replica[]).map((r) => JSON.stringify(eng.notes(r).map(({ by, ...rest }) => rest)));
+      const same = new Set(copies).size === 1;
+      status.className = 'status';
+      if (pending) status.textContent = 'Syncing…';
+      else if (!same) {
+        status.textContent = 'Diverged ✗';
+        status.classList.add('bad');
+      } else {
+        status.textContent = 'In sync ✓';
+        status.classList.add('ok');
+      }
+      if (!pending) {
+        const waiters = idleWaiters;
+        idleWaiters = [];
+        waiters.forEach((w) => w());
+      }
+    }
+    const idle = () => new Promise<void>((r) => {
+      idleWaiters.push(r);
+      refresh();
+    });
+
+    // ---- Local edits: dragging, colour dots, typing, delete, undo and redo. ----
+    function act(who: ClientId, a: Action) {
+      const { msg, note, warn } = eng.act(who, a);
+      if (msg) send(who, 'up', msg);
+      // A drag sends many writes; only say something for the ones people press.
+      if (a.kind !== 'set' || a.field !== 'pos') {
+        peers[who].said.textContent = note ?? '';
+        peers[who].said.classList.toggle('warn', !!warn);
+      }
+      render(who);
+    }
+
+    function press(btn: HTMLButtonElement) {
+      btn.classList.add('pressed');
+      setTimeout(() => btn.classList.remove('pressed'), 160);
+    }
+
+    for (const id of CLIENTS) {
+      const { el, canvas } = views[id];
+      for (const [noteId, n] of views[id].notes) {
+        n.querySelectorAll<HTMLButtonElement>('[data-colour]').forEach((b) =>
+          b.addEventListener('click', () => act(id, { kind: 'set', id: noteId, field: 'colour', value: b.dataset.colour as Colour })),
+        );
+        n.querySelector('[data-delete]')!.addEventListener('click', () => act(id, { kind: 'set', id: noteId, field: 'deleted', value: true }));
+        const input = n.querySelector<HTMLInputElement>('[data-text]')!;
+        input.addEventListener('change', () => act(id, { kind: 'set', id: noteId, field: 'text', value: input.value.trim() || ' ' }));
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') input.blur();
+        });
+
+        // Dragging: every few frames is a write, like a real canvas app sending its drag live.
+        n.addEventListener('pointerdown', (e) => {
+          if (e.button !== 0 || (e.target as HTMLElement).closest('input, button') || n.classList.contains('deleted') || dragging[id]) return;
+          e.preventDefault();
+          n.setPointerCapture(e.pointerId);
+          const box = canvas.getBoundingClientRect();
+          const room = { w: box.width - n.offsetWidth, h: box.height - n.offsetHeight };
+          const [x0, y0] = xy(eng.notes(id).find((v) => v.id === noteId)!.pos);
+          const start = { x: e.clientX, y: e.clientY };
+          const g = `drag${++drags}`;
+          let lastSent = 0;
+          let next: string | undefined;
+          dragging[id] = noteId;
+          render(id);
+          const move = (ev: PointerEvent) => {
+            next = pos(clamp(x0 + (ev.clientX - start.x) / room.w), clamp(y0 + (ev.clientY - start.y) / room.h));
+            if (performance.now() - lastSent < 50) return;
+            lastSent = performance.now();
+            act(id, { kind: 'set', id: noteId, field: 'pos', value: next, group: g });
+          };
+          const up = () => {
+            n.removeEventListener('pointermove', move);
+            n.removeEventListener('pointerup', up);
+            n.removeEventListener('pointercancel', up);
+            delete dragging[id];
+            if (next) act(id, { kind: 'set', id: noteId, field: 'pos', value: next, group: g });
+            render(id);
+          };
+          n.addEventListener('pointermove', move);
+          n.addEventListener('pointerup', up);
+          n.addEventListener('pointercancel', up);
+        });
+      }
+      peers[id].undo.addEventListener('click', () => act(id, { kind: 'undo' }));
+      peers[id].redo.addEventListener('click', () => act(id, { kind: 'redo' }));
+      // ⌘Z / Ctrl+Z inside a person's panel is their undo, unless they're typing in a note.
+      el.addEventListener('keydown', (e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
+        e.preventDefault();
+        const redo = e.shiftKey;
+        press(redo ? peers[id].redo : peers[id].undo);
+        act(id, { kind: redo ? 'redo' : 'undo' });
+      });
+      peers[id].online.addEventListener('change', () => {
+        pump(id, 'up');
+        pump(id, 'down');
+      });
+    }
+
+    // ---- Drawing the wires. ----
+    function layout() {
+      const box = stage.getBoundingClientRect();
+      const s = serverEl.getBoundingClientRect();
+      for (const id of CLIENTS) {
+        const p = views[id].el.getBoundingClientRect();
+        const x1 = p.left + p.width / 2 - box.left;
+        const y1 = p.bottom - box.top;
+        const x2 = s.left + s.width / 2 - box.left;
+        const y2 = s.top - box.top;
+        const my = (y1 + y2) / 2;
+        peers[id].wire.setAttribute('d', `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`);
+      }
+    }
+    new ResizeObserver(layout).observe(stage);
+
+    function reset() {
+      generation++;
+      inFlight = 0;
+      idleWaiters = [];
+      eng = engine({ mode, skipIfChanged: () => !!skip?.checked, groupDrags: () => group?.checked ?? true });
+      stage.querySelectorAll('.pill').forEach((p) => p.remove());
+      log.replaceChildren();
+      lastDepart = {};
+      lastArrival = {};
+      busy = {};
+      for (const id of CLIENTS) {
+        queues[id].up = [];
+        queues[id].down = [];
+        peers[id].online.checked = true;
+        peers[id].said.textContent = '';
+        delete dragging[id];
+      }
+      for (const r of ['alice', 'bob', 'server'] as Replica[]) {
+        last[r] = new Map();
+        render(r);
+      }
+      buttons.forEach((b) => (b.disabled = false));
+      refresh();
+    }
+
+    // ---- Scripted scenarios: each step happens as if by hand. ----
+    async function perform(s: Script, gen: number) {
+      const p = peers[s.who];
+      const a = s.a;
+      if (a.kind === 'drag') {
+        const [x0, y0] = xy(eng.notes(s.who).find((n) => n.id === a.id)!.pos);
+        const g = `drag${++drags}`;
+        const steps = 12;
+        dragging[s.who] = a.id;
+        for (let i = 1; i <= steps; i++) {
+          await wait(reduceMotion.matches ? 20 : 70);
+          if (gen !== generation) return;
+          const t = i / steps;
+          const ease = 1 - (1 - t) * (1 - t);
+          act(s.who, { kind: 'set', id: a.id, field: 'pos', value: pos(x0 + (a.to[0] - x0) * ease, y0 + (a.to[1] - y0) * ease), group: g });
+        }
+        delete dragging[s.who];
+        render(s.who);
+        return;
+      }
+      if (a.kind === 'undo' || a.kind === 'redo') press(a.kind === 'undo' ? p.undo : p.redo);
+      act(s.who, a);
+    }
+
+    async function play(key: string) {
+      reset();
+      const gen = generation;
+      buttons.forEach((b) => (b.disabled = true));
+      const pause = reduceMotion.matches ? 150 : 650;
+      await wait(300);
+      for (const s of SCENARIOS[key].steps) {
+        if (gen !== generation) return;
+        await Promise.all([perform(s, gen), s.with && perform(s.with, gen)]);
+        if (s.then === 'sync') await idle();
+        await wait(pause);
+      }
+      await idle();
+      if (gen !== generation) return;
+      buttons.forEach((b) => (b.disabled = false));
+    }
+
+    latencyInput.addEventListener('input', () => {
+      latency = Number(latencyInput.value);
+      latencyOut.value = `${(latency / 1000).toFixed(1)}s`;
+    });
+    skip?.addEventListener('change', reset);
+    group?.addEventListener('change', reset);
+    root.querySelector('[data-reset]')!.addEventListener('click', reset);
+    for (const b of buttons) b.addEventListener('click', () => play(b.dataset.play!));
+
+    reset();
+    layout();
+  }
+
+  document.querySelectorAll<HTMLElement>('[data-undo]').forEach(setup);
+</script>

@@ -6,7 +6,7 @@ export const SYNC_SERIES = {
     { slug: 'conflict-free-is-not-correct', title: "Conflict-free doesn't mean correct" },
     { slug: 'migrating-with-stale-clients', title: "Your schema will change, your clients won't" },
     { slug: 'ordering-and-moving-in-a-crdt', title: 'Ordering and moving things in a CRDT' },
-    { slug: 'multiplayer-undo-redo', title: 'Undo and redo with other people in the room' },
+    { slug: 'multiplayer-undo-redo', title: 'Undo and redo in collaborative apps' },
     { slug: 'restoring-versions-while-collaborating', title: 'Restoring versions while others keep editing' },
   ],
 };
