@@ -1,0 +1,263 @@
+---
+title: Undo and redo with other people in the room
+description: In a single-player editor, undo takes back the last change. With other people editing the same document, the last change might not be yours. How to keep a history per person, why undo has to write a new edit instead of going back to a snapshot, and what to do when someone changed the thing you're undoing.
+pubDate: 2026-12-22
+tags: [sync engines, crdt, collaboration, undo]
+draft: true
+---
+
+import UndoPlayground from '../../components/sync/UndoPlayground.astro';
+import SeriesNav from '../../components/SeriesNav.astro';
+import Checklist from '../../components/Checklist.astro';
+
+Undo feels like a solved problem. Every editor has it, and in a single-player app it's simple: keep a stack of
+changes, and on ⌘Z pop the last one off.
+
+Add a second person to the document and it gets less simple. You recolour a note, a colleague renames a different
+one, and then you press ⌘Z. The last change in the document is theirs, but you'd expect undo to take back your
+colour, not their name. [Part four](/blog/ordering-and-moving-in-a-crdt/) ended with that: undo has to mean *your*
+last change, even when someone else's edits have landed on top of it.
+
+<SeriesNav current="multiplayer-undo-redo" />
+
+## One history doesn't work
+
+The single-player model is a stack of commands. Every edit pushes one, and undo pops the newest and reverses
+it. Bring that into a shared document and the newest command in the stack might be someone else's:
+
+<UndoPlayground mode="shared" scenarios={['others', 'same']}>
+  Under each canvas is that person's undo history, newest on the left, coloured by who made each change. Press
+  **Undo after Bob's edit**: Alice recolours note A, Bob renames note B, then Alice presses undo. Bob's change
+  is on top of Alice's history too, so her undo takes back his name. You can also drag the notes, click a colour
+  dot, type in a note, or press × to delete one, and use ⌘Z inside either panel.
+</UndoPlayground>
+
+Some editors implement undo as going back to a snapshot instead. In a shared document that's even worse: going
+back to how the document was before your last change also throws away everything other people did since.
+
+So undo in a shared document needs two things:
+
+1. **Each person undoes only their own changes.** Your history is yours. Other people's changes go into the
+   document, but never onto your undo stack.
+2. **Undo writes a new edit.** It writes the old value back, with a new timestamp, and that write syncs
+   to everyone like any other change.
+
+## Undo is a new edit
+
+When you make a change, record what you'd need to take it back: which field, what it was before, and what you
+wrote. Undo writes the "before" value as a fresh edit. Other clients don't need to know it was an undo at all.
+They receive a write to a field, and merge it like any other.
+
+```ts
+type Entry = { id: string; field: string; before: unknown; after: unknown };
+
+function edit(id: string, field: string, value: unknown) {
+  undoStack.push({ id, field, before: doc.get(id, field), after: value });
+  redoStack.length = 0; // a new edit makes the old redo steps meaningless
+  doc.set(id, field, value);
+}
+
+function undo() {
+  const e = undoStack.pop();
+  if (!e) return;
+  redoStack.push({ ...e, before: doc.get(e.id, e.field), after: e.before });
+  doc.set(e.id, e.field, e.before); // a new write, with a new clock, synced like any other
+}
+```
+
+The `before` value has to be captured at the moment of the edit, on the client that made it. Work it out later,
+from the document, and you'll get whatever is there by then, which may already include someone else's change.
+Liveblocks describes the same approach in
+[How to build undo/redo in a multiplayer environment](https://liveblocks.io/blog/how-to-build-undo-redo-in-a-multiplayer-environment):
+store the reverse operation when you apply a change, and apply it as a new operation when the user undoes.
+
+You usually don't have to build this yourself. Yjs's [`UndoManager`](https://docs.yjs.dev/api/undo-manager) only tracks
+transactions whose origin you list. By default that's transactions with no origin, which is how local edits
+usually arrive. Changes from the network carry the provider as their origin, so they never end up on your stack:
+
+```ts
+import * as Y from 'yjs';
+
+const notes = doc.getMap('notes');
+const undoManager = new Y.UndoManager(notes); // tracks local changes only
+
+undoManager.undo(); // takes back *my* last change, wherever other people have edited since
+```
+
+Here's the same demo, with a history per person:
+
+<UndoPlayground mode="local" scenarios={['others', 'same', 'deleted']}>
+  Press **Undo after Bob's edit** again. Bob's change never gets onto Alice's history, so her undo takes back her
+  own colour and Bob's name stays. The undo is a new write: watch it travel to the server and on to Bob, like any
+  other edit, and land on Alice's redo stack. Leave **Same note, then undo** and the toggles for the next sections.
+</UndoPlayground>
+
+## When someone changed it since
+
+With a history per person, undo takes back the right change. But what if someone else has edited the same thing
+since? Press **Same note, then undo** in the demo above. Alice makes note A pink. Bob,
+seeing pink, makes it blue. Then Alice presses undo.
+
+Her history says "A was yellow before I made it pink", so undo writes yellow. Bob's blue is gone, and Bob didn't
+do anything. There are a few ways to handle this, and which one fits depends on the field:
+
+- **Overwrite.** Write the old value anyway. It's what the person pressing undo expects: put it back how it was
+  before I touched it. But it silently throws away someone else's change, and that person may not be looking.
+- **Skip.** Check whether the field still holds the value you wrote. If it doesn't, someone else has changed it,
+  so leave their value alone and drop the step. Turn on **skip the undo if someone changed it since** and press
+  the button again: Alice's undo does nothing, and says why.
+- **Ask.** Tell the person that someone else has changed it since, and let them choose. It's the clearest
+  option, but a dialog popping up on ⌘Z gets annoying quickly.
+
+Skipping protects other people's work, but from the outside undo looks broken: you press ⌘Z and nothing
+happens. If you skip, say so, like the demo does. And skip one step, not the whole stack, or one conflict
+leaves the rest of your history stuck behind it.
+
+For text, the question mostly disappears. A text CRDT doesn't store a paragraph as one value. It stores
+characters, each with its own id, and Yjs's undo for text removes the characters you inserted and brings back the
+ones you deleted. Someone typing elsewhere in the same paragraph keeps their characters. In general, the smaller the
+pieces your data is split into, the less often an undo and someone else's edit touch the same thing. It's the same
+reason as in [part two](/blog/conflict-free-is-not-correct/).
+
+> **TODO:** Which of these did Flex pick, if any, and did it differ by field? Worth a line or two here if so.
+
+## Undoing a delete
+
+Delete is probably the change people undo most often. Press **Undo a delete** in the
+demo above. Alice deletes note C while Bob is still typing in it. Bob's text arrives on a deleted note. Then
+Alice changes her mind and presses undo.
+
+Because a delete in the demo is a flag on the note, `deleted: true`, undo just sets it back to `false`. The note
+comes back with the same id, in the same place, with Bob's text in it. His edit was there all along, just hidden.
+
+If deleting actually removed the record, undo would have to make a new one. A new record means a new id, so
+anything pointing at the old one (a comment, a link, an item in someone's selection) points at nothing. And Bob's
+edit, which landed on the old record, is gone. It's the **Move + tick** bug from
+[part four](/blog/ordering-and-moving-in-a-crdt/) again: an edit addressed to something that was deleted and
+recreated never reaches the copy. Keep deleted things around as tombstones, at least as long as anyone could still
+undo the delete, and undo becomes one field write.
+
+## Redo
+
+Redo is mostly undo in reverse. There's one detail that's easy to miss, though: the redo step
+has to be recorded at the moment of the undo, from what's in the document *then*, not from the original edit.
+That's what the `redoStack.push` in the code above does. If Bob changed the field between your undo and your
+redo, you want redo to bring back the state you undid, measured from where the document actually was.
+
+Figma wrote down the principle they used in
+[How Figma's multiplayer technology works](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/).
+Paraphrasing: undoing a lot, copying something, then redoing back to the present shouldn't change the document.
+For that to hold, an undo has to update the redo history at the time of the undo, and a redo has to update the
+undo history at the time of the redo. Each one records what it overwrote.
+
+And a new edit clears the redo stack, same as in single-player. After you change something new, redoing old
+steps on top of it rarely makes sense.
+
+## What goes into one step
+
+One press of ⌘Z should take back one thing a person did, which is rarely one write. Typing a word is a write per
+character. Dragging a note across the canvas can send dozens of position updates a second. If each of those is a
+separate undo step, undoing a drag means pressing ⌘Z forty times:
+
+<UndoPlayground mode="local" scenarios={['drag']} title="One drag, how many steps?">
+  Press **Drag, then undo**. Alice drags note A across the canvas, and every position update syncs to Bob while
+  she drags. Then she presses undo once, and the note goes all the way back. Turn off **one undo step per drag**
+  and press it again: now every update is its own step, the history fills up with `A move`, and one undo only
+  nudges the note back a little. Drag a note yourself to see it too.
+</UndoPlayground>
+
+- **Group by time.** Yjs's `UndoManager` merges changes made within `captureTimeout` of each other (500ms by
+  default) into one step, and `stopCapturing()` forces the next change to start a new one. Call it when a gesture
+  ends, so two quick edits don't merge into one.
+- **Pause during a gesture.** Liveblocks has `history.pause()` and `history.resume()` for exactly this: pause when
+  a drag starts, resume when it ends, and the whole drag becomes one step. The intermediate positions still sync,
+  so other people see the drag live.
+- **Group by intent.** If your edits are already intents, like [part two](/blog/conflict-free-is-not-correct/)'s
+  "trim this clip", one intent is one step, and undo can say "undo trim" rather than "undo change to `out`".
+
+## Undo the UI, not only the data
+
+Undo should also bring back what the person was looking at. If undo changes a note that's off-screen, or
+unselects the thing you were working on, it's hard to tell what changed. Store the selection with each
+step, and restore it on undo. Yjs lets you attach that to a step through the `stack-item-added` and
+`stack-item-popped` events. Only your own selection, though: other people's cursors are presence, not history, and
+undo should never move them.
+
+The same goes for any UI you opened to make the change. Some things can only be edited in a panel: a shape's
+shadow in a properties sidebar, a clip's transition in a settings dialog, an animation's easing curve in a
+timeline. If you change one of those, close the panel and press ⌘Z, the value changes somewhere you can't see.
+Nothing on screen moves, and it feels like undo did nothing, or did something you can't check. So the undo step
+should remember where the change was made, and open that panel again when it's undone:
+
+```ts
+undoManager.on('stack-item-added', ({ stackItem }) => {
+  stackItem.meta.set('ui', { selection: getSelection(), panel: openPanel() }); // e.g. 'shadow'
+});
+
+undoManager.on('stack-item-popped', ({ stackItem }) => {
+  const ui = stackItem.meta.get('ui');
+  setSelection(ui.selection);
+  if (ui.panel) openPanel(ui.panel); // show the value change where it was made
+});
+```
+
+This only works for the person's own steps. It's another reason to keep a history per person: undo can open
+*your* panel, because it knows the step was yours and where you made it. Someone else's change arriving over the
+network should never open panels on your screen.
+
+> **TODO:** If there's a Flex example of this (a value that's only editable in a panel), one concrete case would
+> make this section land.
+
+## Undo for agents
+
+A history per person also helps with AI agents. For undo, an agent editing the document is just another person,
+so it should get its own history.
+
+Give the agent's writes their own origin, and keep a separate undo stack for them. Then "undo what the agent
+did" takes back the agent's last batch of changes, even if you've made your own edits since, and without touching
+yours:
+
+```ts
+const agentUndo = new Y.UndoManager(notes, { trackedOrigins: new Set(['agent']) });
+
+doc.transact(() => {
+  // …everything the agent changed in one run
+}, 'agent');
+
+agentUndo.undo(); // take back the agent's last run, leave everyone else's edits alone
+```
+
+The overwrite-or-skip question from earlier comes back here. If a person edited one of the agent's changes before
+undoing the agent, should the agent's undo overwrite that person's edit? Usually not. Skipping, and saying so,
+is the safer default when the person pressing undo isn't the one whose work would be lost.
+
+> **TODO:** Does Flex (or anything else you've built) undo agent edits separately? A sentence of real experience
+> would land better than the general case here.
+
+## Before you ship undo
+
+<Checklist
+  items={[
+    ['Does undo only take back the person’s own changes?', 'Remote changes go into the document, never onto the local stack.'],
+    ['Is undo a new edit?', 'It writes the old value with a new clock and syncs like anything else. Don’t go back to a snapshot.'],
+    ['Do you capture the “before” value at the moment of the edit?', 'Worked out later, it may already include someone else’s change.'],
+    ['What happens when someone changed the field since?', 'Pick overwrite, skip or ask, per field, and if you skip, tell the person why.'],
+    ['Does undoing a delete bring back the same id?', 'Keep tombstones, so concurrent edits and references survive the round trip.'],
+    ['Is redo recorded at the time of the undo?', 'From what the document held then, so undo, then redo, gets you back where you were.'],
+    ['Is one gesture one step?', 'Group typing and drags into one step.'],
+    ['Can you see what undo changed?', 'Restore the selection, and reopen the panel the change was made in, so undo never changes something out of sight.'],
+    ['Do agents get their own history?', 'Their own origin and their own stack, so their work can be taken back without touching anyone else’s.'],
+  ]}
+/>
+
+<div id="series">
+  <SeriesNav current="multiplayer-undo-redo" />
+</div>
+
+Further reading: Liveblocks' [How to build undo/redo in a multiplayer
+environment](https://liveblocks.io/blog/how-to-build-undo-redo-in-a-multiplayer-environment), Figma's [How Figma's
+multiplayer technology works](https://www.figma.com/blog/how-figmas-multiplayer-technology-works/), and the Yjs
+[UndoManager docs](https://docs.yjs.dev/api/undo-manager).
+
+Next up: restoring versions while others keep editing. Going back to last Tuesday's version means taking back a
+lot of changes from a lot of people at once, while some of them are still typing.
