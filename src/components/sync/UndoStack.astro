@@ -10,7 +10,7 @@ interface Props {
 const { title = 'Undo in a single-player editor' } = Astro.props;
 ---
 
-<figure class="ustack" data-ustack>
+<figure class="ustack" data-ustack tabindex="-1">
   <div class="bar">
     <span class="title">{title}</span>
     <div class="actions">
@@ -41,8 +41,8 @@ const { title = 'Undo in a single-player editor' } = Astro.props;
         ))}
       </div>
       <div class="buttons">
-        <button type="button" data-undo-btn title="Undo (⌘Z)">↶ Undo</button>
-        <button type="button" data-redo-btn title="Redo (⇧⌘Z)">↷ Redo</button>
+        <button type="button" data-undo-btn title="Undo (⌘Z)"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3 2.5 6.5 6 10" /><path d="M2.5 6.5h7a3.5 3.5 0 0 1 0 7H7" /></svg>Undo</button>
+        <button type="button" data-redo-btn title="Redo (⇧⌘Z)"><svg class="ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3l3.5 3.5L10 10" /><path d="M13.5 6.5h-7a3.5 3.5 0 0 0 0 7H9" /></svg>Redo</button>
         <span class="said" data-said aria-live="polite" />
       </div>
     </div>
@@ -93,6 +93,7 @@ const { title = 'Undo in a single-player editor' } = Astro.props;
     border-bottom: 1px solid var(--border);
   }
   .title { font-weight: 600; }
+  .ustack:focus { outline: none; }
   .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 
   .bar button, .buttons button {
@@ -207,7 +208,8 @@ const { title = 'Undo in a single-player editor' } = Astro.props;
   .note.deleted .gone { display: block; margin: auto; font-size: 0.72rem; color: var(--muted); }
 
   .buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.6rem; }
-  .buttons button { padding: 0.2rem 0.7rem; font-size: 0.8rem; }
+  .buttons button { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.2rem 0.7rem; font-size: 0.8rem; }
+  .ico { width: 0.95rem; height: 0.95rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
   .said { font-size: 0.78rem; color: var(--muted); }
 
   /* The history: two stacks side by side, or one list with a pointer. Newest on top either way. */
@@ -415,7 +417,7 @@ const { title = 'Undo in a single-player editor' } = Astro.props;
       const input = el.querySelector<HTMLInputElement>('[data-text]')!;
       input.addEventListener('change', () => edit(id, 'text', input.value.trim() || ' '));
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') input.blur();
+        if (e.key === 'Enter') root.focus({ preventScroll: true });
       });
 
       // A drag moves the note live and becomes one entry when you let go.
@@ -454,6 +456,12 @@ const { title = 'Undo in a single-player editor' } = Astro.props;
     };
     undoBtn.addEventListener('click', () => step('undo'));
     redoBtn.addEventListener('click', () => step('redo'));
+    // ⌘Z only reaches the widget while focus is inside it. Keep focus on it after pointer use: a drag focuses
+    // nothing, Safari doesn't focus clicked buttons, and a button that gets hidden or disabled drops focus.
+    root.addEventListener('pointerdown', (e) => {
+      if (e.target instanceof HTMLInputElement) return;
+      setTimeout(() => root.focus({ preventScroll: true }));
+    });
     root.addEventListener('keydown', (e) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || (e.target instanceof HTMLInputElement && e.target.type === 'text')) return;
       e.preventDefault();
